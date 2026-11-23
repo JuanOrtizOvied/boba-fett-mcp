@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, Any
 
 from fastmcp import FastMCP
+from fastmcp.apps import AppConfig, ResourceCSP
+from fastmcp.tools import ToolResult
 from pydantic import Field
 
-from boba_fett_mcp import llm_search, repository
+from boba_fett_mcp import editar, ficha, llm_search, repository
 from boba_fett_mcp.config import (
     get_allowed_hosts,
     get_host_origin_protection,
@@ -16,16 +19,40 @@ from boba_fett_mcp.config import (
     get_http_port,
     get_transport,
 )
+from boba_fett_mcp.ficha import ItemBD, ItemFicha, ProductoWeb
 from boba_fett_mcp.models import BuscarResultado, ProductDetail, ProductSummary
 
-mcp = FastMCP(
-    name="boba-fett-mcp",
-    instructions=(
-        "Search and inspect the boba-fett-backend catalog of investment products. "
-        "Use find_products to search; use get_product for full detail including "
-        "series fees, returns, custody and commissions."
-    ),
-)
+UI_URI = "ui://fichas/cards.html"
+UI_HTML = (Path(__file__).parent / "cards.html").read_text(encoding="utf-8")
+
+_INSTRUCCIONES = """\
+Catálogo de productos de inversión organizados por ADMINISTRADOR -> PRODUCTO -> SERIE.
+
+Herramientas de búsqueda general:
+- find_products: búsqueda por texto libre (nombre/administradora/código), con filtros.
+- get_product(code): detalle completo de un producto (series y comisiones).
+- buscar_producto: búsqueda asistida por LLM sobre todo el catálogo.
+
+FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario):
+1. Lee el archivo con tu herramienta de código. Ubica la tabla de inversiones cuyo
+   encabezado empieza con "Códigos" y "Cuenta bancaria y nombre exacto de la inversión".
+   Cada fila hasta "Total" es un producto; el nombre viene como "Administrador – Producto"
+   (guion largo) y a veces "(Falta dato) – Producto" o con la clase al final, ej. "(A)".
+   IGNORA inmuebles y deudas.
+2. Llama a `buscar_productos_ficha` UNA sola vez con TODAS las filas.
+3. Para cada resultado con requiere_web=true, usa TU búsqueda web (este servidor NO busca
+   en la web) para obtener administrador, tipo, moneda, serie/clase, comisión, rendimiento y
+   una descripción breve. CITA las fuentes en `fuentes`.
+4. Llama a `mostrar_fichas` UNA sola vez con los productos de BD encontrados (por código) y
+   los productos completados por web. NO repitas las cards en texto: da un resumen de 2-3 líneas.
+
+En la UI el usuario puede EDITAR cualquier campo de una card (salvo el código) y guardarlo;
+la card llama sola a `actualizar_producto`. Si el usuario toca "Buscar en web" en una card,
+te llegará un mensaje pidiendo datos actualizados de ese producto: búscalo en la web, cita
+fuentes y vuelve a llamar `mostrar_fichas` con el dato corregido.
+"""
+
+mcp = FastMCP(name="boba-fett-mcp", instructions=_INSTRUCCIONES)
 
 
 @mcp.tool
@@ -110,6 +137,106 @@ async def buscar_producto(
     una lista vacía con un mensaje claro.
     """
     return await llm_search.buscar_producto(texto, top_k)
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+async def buscar_productos_ficha(items: list[ItemFicha]) -> dict:
+    """Busca en la base TODOS los productos de una ficha patrimonial en una sola llamada.
+
+    Por cada item: busca por código BD-xxxxx si viene; si no, separa
+    "Administrador – Producto", quita la clase "(A)" y busca por similitud
+    (pg_trgm), con más puntaje si coincide el administrador, y elige la serie
+    según la moneda o la clase. Devuelve, por item, si se encontró (con datos de
+    BD), los campos faltantes y requiere_web=true cuando Claude debe completarlo
+    con búsqueda web. Llamar UNA sola vez con todas las filas.
+    """
+    return await ficha.buscar_productos_ficha(items)
+
+
+@mcp.tool(
+    app=AppConfig(resource_uri=UI_URI),
+    annotations={"readOnlyHint": True},
+)
+async def mostrar_fichas(
+    productos_bd: list[ItemBD] = [],
+    productos_web: list[ProductoWeb] = [],
+    titulo: str = "Productos de la ficha patrimonial",
+) -> ToolResult:
+    """Muestra al usuario las cards de todos los productos de la ficha (BD + web).
+
+    Llamar UNA sola vez al final, con todos los productos. Devuelve un resumen
+    corto para el chat y el structured_content que dibuja la UI de cards.
+    """
+    cards, total = await ficha.construir_cards(productos_bd, productos_web)
+    de_bd = sum(c["origen"] == "bd" for c in cards)
+    resumen = (
+        f"{len(cards)} productos ({de_bd} de base de datos, {len(cards) - de_bd} de web), "
+        f"total USD {total:,.0f}."
+    )
+    return ToolResult(
+        content=resumen,
+        structured_content={"titulo": titulo, "total_usd": total, "cards": cards},
+    )
+
+
+@mcp.tool
+async def actualizar_producto(
+    product_id: Annotated[int, Field(description="id de catalog_product de la card.")],
+    cambios: Annotated[
+        dict[str, Any],
+        Field(
+            description=(
+                "Mapa campo->valor nuevo (forma de la UI). Claves permitidas: las "
+                "de `campos` de la card (name, manager, currency, asset_class, "
+                "management_fee_ter, return_min/max, administrator, custody_fee, etc.). "
+                "El código NO es editable."
+            )
+        ),
+    ],
+    series_id: Annotated[
+        int | None, Field(description="id de la serie, si se editan campos de serie.")
+    ] = None,
+    admin_id: Annotated[
+        int | None, Field(description="id del custodio, si se editan campos de admin.")
+    ] = None,
+    valor_usd: Annotated[
+        float | None, Field(description="Valor de la ficha, para redibujar la card.")
+    ] = None,
+) -> dict:
+    """Guarda ediciones de una card en el catálogo (Postgres).
+
+    Valida contra una whitelist de columnas, convierte por tipo (porcentaje, número,
+    texto, allocation jsonb) y escribe con SQL parametrizado por id, con guard
+    is_deleted=false. Devuelve {ok, aplicados, card, mensaje}; si algo no valida,
+    ok=false y no escribe nada. La UI reemplaza la card con la devuelta.
+    """
+    res = await editar.actualizar_producto(product_id, series_id, admin_id, cambios)
+    if not res["ok"]:
+        return {
+            "ok": False,
+            "aplicados": 0,
+            "card": None,
+            "mensaje": "No se guardó: " + "; ".join(res["errores"]),
+        }
+    card = await ficha.refrescar_card(product_id, series_id, admin_id, valor_usd)
+    return {
+        "ok": True,
+        "aplicados": res["aplicados"],
+        "card": card,
+        "mensaje": f"{res['aplicados']} campo(s) actualizado(s).",
+    }
+
+
+@mcp.resource(
+    UI_URI,
+    app=AppConfig(
+        csp=ResourceCSP(resource_domains=["https://unpkg.com"]),
+        prefers_border=False,
+    ),
+)
+def cards_ui() -> str:
+    """Recurso UI (MCP Apps) con el carrusel/grilla de cards."""
+    return UI_HTML
 
 
 def main() -> None:

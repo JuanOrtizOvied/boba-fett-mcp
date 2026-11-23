@@ -1,0 +1,462 @@
+"""Ficha patrimonial matching: map Excel investment rows to catalog products.
+
+Flow for the MCP connector (see server.py instructions):
+  1. Claude reads the user's .xlsx and extracts each investment row.
+  2. buscar_productos_ficha(items) matches every row against Postgres in ONE
+     pooled connection: by BD-xxxxx code first, else fuzzy by name + manager
+     (pg_trgm + unaccent). Rows it cannot resolve come back requiere_web=True.
+  3. Claude fills those with its own web search and passes them as productos_web.
+  4. mostrar_fichas(...) builds the cards payload for the MCP Apps UI.
+
+All data returned for a matched product is read straight from the three catalog
+tables; only web-sourced gaps come from Claude.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from boba_fett_mcp import database as db
+from boba_fett_mcp import editar
+from boba_fett_mcp.repository import _parse_allocations
+
+# Fuzzy score below which a match is treated as "not found" (calibratable).
+UMBRAL = 0.45
+
+
+# --------------------------------------------------------------------- models
+
+
+class ItemFicha(BaseModel):
+    """One investment row as read from the ficha patrimonial."""
+
+    codigo: str | None = Field(None, description="Código de la ficha, p.ej. BD-00003")
+    nombre_completo: str = Field(
+        description="Texto tal cual de la ficha: 'Administrador – Producto'"
+    )
+    moneda: str | None = Field(None, description="Soles / Dólares")
+    valor_usd: float | None = None
+    rendimiento: str | None = Field(None, description="Rendimiento declarado, tal cual")
+
+
+class ProductoWeb(BaseModel):
+    """A product Claude completed with its own web search (not in the DB)."""
+
+    nombre_completo: str
+    administrador: str | None = None
+    producto: str
+    serie: str | None = None
+    tipo: str | None = None
+    moneda: str | None = None
+    rendimiento: str | None = None
+    comision: str | None = None
+    descripcion: str | None = None
+    valor_usd: float | None = None
+    fuentes: list[str] = Field(default_factory=list)
+
+
+class ItemBD(BaseModel):
+    """A product found in the DB, referenced for mostrar_fichas by its code."""
+
+    code: str = Field(description="Código BD-xxxxx del producto encontrado en la base")
+    serie: str | None = Field(None, description="Serie elegida, ej. 'Clase A' (opcional)")
+    valor_usd: float | None = None
+    complemento_web: ProductoWeb | None = Field(
+        None, description="Datos web para rellenar campos faltantes de este producto"
+    )
+
+
+# --------------------------------------------------------------------- helpers
+
+# Ficha currency words -> the values stored in catalog_product.currency.
+_MONEDA_BD = {
+    "soles": "soles", "sol": "soles", "s/": "soles", "s/.": "soles", "pen": "soles",
+    "dólares": "dólares", "dolares": "dólares", "dólar": "dólares", "dolar": "dólares",
+    "usd": "dólares", "us$": "dólares", "$": "dólares", "dollars": "dólares",
+}
+
+_SEP = re.compile(r"\s+[–—-]\s+")
+_CLASE = re.compile(r"\(([A-Za-z0-9]{1,3})\)\s*$")
+
+
+def moneda_bd(moneda: str | None) -> str | None:
+    """Map a ficha currency word to the value stored in catalog_product.currency."""
+    if not moneda:
+        return None
+    return _MONEDA_BD.get(moneda.strip().lower())
+
+
+def separar(nombre_completo: str) -> tuple[str | None, str, str | None]:
+    """'Sabbi – Fondo Edifica Core VI (A)' -> ('Sabbi', 'Fondo Edifica Core VI', 'A').
+
+    Splits 'Administrador – Producto' on a long/medium/short dash, drops a
+    '(Falta dato)' administrator, and lifts a trailing class like '(A)'. A longer
+    parenthetical such as '(CLN23LIA)' stays inside the product name.
+    """
+    partes = _SEP.split((nombre_completo or "").strip(), maxsplit=1)
+    if len(partes) == 2:
+        admin: str | None = partes[0]
+        prod = partes[1]
+    else:
+        admin, prod = None, partes[0]
+    if admin and "falta dato" in admin.lower():
+        admin = None
+    serie: str | None = None
+    m = _CLASE.search(prod)
+    if m:
+        serie, prod = m.group(1), prod[: m.start()].strip()
+    return (admin.strip() if admin else None), prod.strip(), serie
+
+
+def _pct(v: Any) -> str | None:
+    return None if v is None else f"{float(v) * 100:.2f}%"
+
+
+def _rango_rendimiento(rmin: Any, rmax: Any) -> str | None:
+    a, b = _pct(rmin), _pct(rmax)
+    if a and b and a != b:
+        return f"{a} – {b}"
+    return a or b
+
+
+def _serie_display(series: str | None) -> str | None:
+    """'-' is the placeholder for a single/default class; show it as no series."""
+    s = (series or "").strip()
+    return None if s in ("", "-") else s
+
+
+def _limpiar_nombre(name: str, manager: str | None) -> str:
+    """Drop a leading '<manager> - ' prefix so the producto reads cleanly."""
+    if manager and name:
+        low = name.lower()
+        for dash in (" - ", " – ", " — "):
+            pref = f"{manager}{dash}".lower()
+            if low.startswith(pref):
+                return name[len(pref):].strip()
+    return name
+
+
+def _tipo(asset_class: Any, horizon: str | None) -> str | None:
+    activos = [a.name for a in _parse_allocations(asset_class) if a.name]
+    if activos:
+        return " / ".join(activos[:2])
+    return horizon
+
+
+def _descripcion(asset_class: Any, geo: Any, under: Any) -> str | None:
+    activos = [a.name for a in _parse_allocations(asset_class) if a.name][:3]
+    geos = [a.name for a in _parse_allocations(geo) if a.name][:3]
+    subyac = [a.name for a in _parse_allocations(under) if a.name][:3]
+    partes = []
+    if activos:
+        partes.append("Activo: " + ", ".join(activos))
+    if geos:
+        partes.append("Geografía: " + ", ".join(geos))
+    if subyac:
+        partes.append("Subyacente: " + ", ".join(subyac))
+    return " · ".join(partes) or None
+
+
+def _elegir_serie(
+    series_rows: list, clase: str | None, moneda_db: str | None, admin_rows: list
+):
+    """Pick the series row by the ficha class (A/B…) or, failing that, by currency."""
+    if not series_rows:
+        return None
+    if clase:
+        objetivo = clase.strip().lower()
+        for r in series_rows:
+            s = r["series"].strip().lower()
+            if s == f"clase {objetivo}" or s == objetivo or s.split()[-1:] == [objetivo]:
+                return r
+    if moneda_db:
+        con_moneda = {a["series"] for a in admin_rows if a["billing_currency"] == moneda_db}
+        for r in series_rows:
+            if r["series"] in con_moneda:
+                return r
+    return series_rows[0]
+
+
+# ------------------------------------------------------------------------ SQL
+
+_SQL_BY_CODE = """
+SELECT id, code, name, ticker_isin, manager, currency, investment_horizon,
+       asset_class, geographic_focus, underlying
+FROM catalog_product
+WHERE code = $1 AND is_deleted = false
+"""
+
+# $1 producto (sin administrador/clase), $2 nombre completo, $3 administrador, $4 moneda BD.
+_SQL_FUZZY = """
+SELECT id, code, name, ticker_isin, manager, currency, investment_horizon,
+       asset_class, geographic_focus, underlying,
+       GREATEST(
+           word_similarity(unaccent($1), unaccent(name)),
+           similarity(unaccent(name), unaccent($1)),
+           similarity(unaccent(name), unaccent($2))
+       )
+       + CASE WHEN $3 <> '' AND unaccent(coalesce(manager, '')) ILIKE '%' || unaccent($3) || '%'
+              THEN 0.3 ELSE 0 END
+       + CASE WHEN $4 <> '' AND currency = $4 THEN 0.1 ELSE 0 END AS score
+FROM catalog_product
+WHERE is_deleted = false
+  AND (
+      unaccent(name) % unaccent($1)
+      OR unaccent(name) ILIKE '%' || unaccent($1) || '%'
+      OR unaccent($2) ILIKE '%' || unaccent(name) || '%'
+      OR ($3 <> '' AND unaccent(coalesce(manager, '')) ILIKE '%' || unaccent($3) || '%')
+  )
+ORDER BY score DESC, (currency = $4) DESC
+LIMIT 1
+"""
+
+_SQL_SERIES = """
+SELECT id, series, management_fee_ter, return_min, return_max, flows_min, flows_max
+FROM catalog_product_series
+WHERE product_code = $1 AND is_deleted = false
+ORDER BY series
+"""
+
+_SQL_ADMIN = """
+SELECT id, series, administrator, custody_fee, buy_commission, sell_commission,
+       billing_currency, minimum_usd, min_commission_usd
+FROM catalog_product_series_admin
+WHERE product_code = $1 AND is_deleted = false
+ORDER BY series, administrator
+"""
+
+
+def _card_desde_bd(prod, serie, arow, valor_usd, web: ProductoWeb | None) -> dict:
+    return {
+        "origen": "bd",
+        "codigo": prod["code"],
+        "ids": {
+            "product": prod["id"],
+            "series": serie["id"] if serie else None,
+            "admin": arow["id"] if arow else None,
+        },
+        "campos": editar.campos_de_card(prod, serie, arow),
+        "administrador": prod["manager"],
+        "producto": _limpiar_nombre(prod["name"], prod["manager"]),
+        "serie": _serie_display(serie["series"]) if serie else None,
+        "custodio": arow["administrator"] if arow else None,
+        "tipo": _tipo(prod["asset_class"], prod["investment_horizon"]),
+        "moneda": prod["currency"],
+        "rendimiento": (_rango_rendimiento(serie["return_min"], serie["return_max"]) if serie else None)
+        or (web.rendimiento if web else None),
+        "comision": (_pct(serie["management_fee_ter"]) if serie else None)
+        or (web.comision if web else None),
+        "descripcion": _descripcion(prod["asset_class"], prod["geographic_focus"], prod["underlying"])
+        or (web.descripcion if web else None),
+        "valor_usd": valor_usd,
+        "fuentes": web.fuentes if web else [],
+    }
+
+
+async def _buscar_uno(conn, item: ItemFicha) -> dict:
+    admin, prod, clase = separar(item.nombre_completo)
+    mdb = moneda_bd(item.moneda)
+
+    row = None
+    score: float | None = None
+    if item.codigo:
+        row = await conn.fetchrow(_SQL_BY_CODE, item.codigo.strip())
+    if row is None:
+        frow = await conn.fetchrow(_SQL_FUZZY, prod, item.nombre_completo, admin or "", mdb or "")
+        if frow is not None and float(frow["score"]) >= UMBRAL:
+            row, score = frow, float(frow["score"])
+
+    base = {
+        "entrada": item.model_dump(),
+        "administrador_ficha": admin,
+        "producto_ficha": prod,
+        "serie_ficha": clase,
+        "score": round(score, 3) if score is not None else ("por_codigo" if row else None),
+    }
+    if row is None:
+        return {**base, "encontrado": False, "requiere_web": True}
+
+    series_rows = await conn.fetch(_SQL_SERIES, row["code"])
+    admin_rows = await conn.fetch(_SQL_ADMIN, row["code"])
+    serie = _elegir_serie(series_rows, clase, mdb, admin_rows)
+    arow = None
+    if serie is not None:
+        cands = [a for a in admin_rows if a["series"] == serie["series"]]
+        arow = next((a for a in cands if a["billing_currency"] == mdb), cands[0] if cands else None)
+
+    card = _card_desde_bd(row, serie, arow, item.valor_usd, None)
+    # A missing class ('-') is normal for single-class products; don't report it.
+    faltan = [k for k in ("rendimiento", "comision") if card.get(k) is None]
+    return {
+        **base,
+        "encontrado": True,
+        "bd": card,
+        "faltantes": faltan,
+        # Web only when the core financials are both missing; descripcion is synthesized.
+        "requiere_web": card["rendimiento"] is None and card["comision"] is None,
+    }
+
+
+# --------------------------------------------------------------------- public
+
+
+async def buscar_productos_ficha(items: list[ItemFicha]) -> dict:
+    """Match every ficha row against the catalog in one pooled connection."""
+    if not items:
+        return {"total": 0, "encontrados": 0, "requieren_web": [], "resultados": []}
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        resultados = [await _buscar_uno(conn, it) for it in items]
+    return {
+        "total": len(resultados),
+        "encontrados": sum(r["encontrado"] for r in resultados),
+        "requieren_web": [
+            r["entrada"]["nombre_completo"] for r in resultados if r["requiere_web"]
+        ],
+        "resultados": resultados,
+    }
+
+
+async def _cargar_por_codes(codes: list[str]) -> dict[str, dict]:
+    """Load product + series + admin for a set of codes in one connection."""
+    codes = [c for c in {*codes} if c]
+    if not codes:
+        return {}
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        prod_rows = await conn.fetch(
+            """
+            SELECT id, code, name, ticker_isin, manager, currency, investment_horizon,
+                   asset_class, geographic_focus, underlying
+            FROM catalog_product
+            WHERE code = ANY($1::text[]) AND is_deleted = false
+            """,
+            codes,
+        )
+        series_rows = await conn.fetch(
+            """
+            SELECT id, product_code, series, management_fee_ter, return_min, return_max,
+                   flows_min, flows_max
+            FROM catalog_product_series
+            WHERE product_code = ANY($1::text[]) AND is_deleted = false
+            ORDER BY series
+            """,
+            codes,
+        )
+        admin_rows = await conn.fetch(
+            """
+            SELECT id, product_code, series, administrator, custody_fee, buy_commission,
+                   sell_commission, billing_currency, minimum_usd, min_commission_usd
+            FROM catalog_product_series_admin
+            WHERE product_code = ANY($1::text[]) AND is_deleted = false
+            ORDER BY series, administrator
+            """,
+            codes,
+        )
+    out: dict[str, dict] = {
+        r["code"]: {"product": r, "series": [], "admin": []} for r in prod_rows
+    }
+    for s in series_rows:
+        if s["product_code"] in out:
+            out[s["product_code"]]["series"].append(s)
+    for a in admin_rows:
+        if a["product_code"] in out:
+            out[a["product_code"]]["admin"].append(a)
+    return out
+
+
+async def construir_cards(
+    productos_bd: list[ItemBD], productos_web: list[ProductoWeb]
+) -> tuple[list[dict], float]:
+    """Build the card list (BD + web) and the total USD for mostrar_fichas."""
+    cargado = await _cargar_por_codes([p.code for p in productos_bd])
+    cards: list[dict] = []
+    for p in productos_bd:
+        info = cargado.get(p.code)
+        if not info:
+            continue
+        prod = info["product"]
+        series_rows = info["series"]
+        admin_rows = info["admin"]
+        serie = None
+        if p.serie:
+            serie = next(
+                (s for s in series_rows if s["series"].strip().lower() == p.serie.strip().lower()),
+                None,
+            )
+        if serie is None:
+            serie = series_rows[0] if series_rows else None
+        arow = None
+        if serie is not None:
+            cands = [a for a in admin_rows if a["series"] == serie["series"]]
+            arow = cands[0] if cands else None
+        cards.append(_card_desde_bd(prod, serie, arow, p.valor_usd, p.complemento_web))
+
+    for w in productos_web:
+        cards.append(
+            {
+                "origen": "web",
+                "codigo": None,
+                "ids": {"product": None, "series": None, "admin": None},
+                "campos": [],
+                "administrador": w.administrador,
+                "producto": w.producto,
+                "serie": w.serie,
+                "custodio": None,
+                "tipo": w.tipo,
+                "moneda": w.moneda,
+                "rendimiento": w.rendimiento,
+                "comision": w.comision,
+                "descripcion": w.descripcion,
+                "valor_usd": w.valor_usd,
+                "fuentes": w.fuentes,
+            }
+        )
+
+    total = sum((c.get("valor_usd") or 0) for c in cards)
+    return cards, float(total)
+
+
+async def refrescar_card(
+    product_id: int,
+    series_id: int | None,
+    admin_id: int | None,
+    valor_usd: float | None,
+) -> dict | None:
+    """Rebuild a single card from the live rows (used after an edit is saved)."""
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        prod = await conn.fetchrow(
+            """
+            SELECT id, code, name, ticker_isin, manager, currency, investment_horizon,
+                   asset_class, geographic_focus, underlying
+            FROM catalog_product WHERE id = $1 AND is_deleted = false
+            """,
+            product_id,
+        )
+        if prod is None:
+            return None
+        serie = None
+        if series_id is not None:
+            serie = await conn.fetchrow(
+                """
+                SELECT id, series, management_fee_ter, return_min, return_max,
+                       flows_min, flows_max
+                FROM catalog_product_series WHERE id = $1 AND is_deleted = false
+                """,
+                series_id,
+            )
+        arow = None
+        if admin_id is not None:
+            arow = await conn.fetchrow(
+                """
+                SELECT id, series, administrator, custody_fee, buy_commission,
+                       sell_commission, billing_currency, minimum_usd, min_commission_usd
+                FROM catalog_product_series_admin WHERE id = $1 AND is_deleted = false
+                """,
+                admin_id,
+            )
+    return _card_desde_bd(prod, serie, arow, valor_usd, None)

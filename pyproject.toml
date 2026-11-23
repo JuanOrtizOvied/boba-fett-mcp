@@ -5,7 +5,7 @@ description = "FastMCP server exposing the boba-fett-backend product catalog to 
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "fastmcp>=2.3.0",
+    "fastmcp>=4.1,<5",
     "asyncpg>=0.29.0",
     "python-dotenv>=1.0.1",
     "anthropic>=0.40.0",
@@ -20,3 +20,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/boba_fett_mcp"]
+# Ship the MCP Apps UI resource alongside the package.
+artifacts = ["src/boba_fett_mcp/cards.html"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/boba_fett_mcp/cards.html" = "boba_fett_mcp/cards.html"
