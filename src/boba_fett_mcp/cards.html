@@ -24,9 +24,13 @@
   }
   .chip[aria-pressed="true"] { background: var(--color-background-inverse, #141413); color: var(--color-text-inverse, #fff); }
 
+  /* secciones apiladas; cada una con su fila de cards */
+  #cards { display: flex; flex-direction: column; gap: 14px; }
+  .sec-title { font-size: 12px; text-transform: uppercase; letter-spacing: .03em;
+    color: var(--color-text-tertiary, #73726C); font-weight: var(--font-weight-semibold, 600); margin-bottom: 6px; }
   /* inline = carrusel horizontal; fullscreen = grilla */
-  #cards { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
-  body.full #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); overflow: visible; }
+  .cards-row { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+  body.full .cards-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); overflow: visible; }
   .card {
     flex: 0 0 280px; scroll-snap-align: start;
     background: var(--color-background-secondary, #F5F4ED);
@@ -72,7 +76,7 @@
   <button id="expand" hidden>Ver todo</button>
 </header>
 <div class="chips" id="filtros"></div>
-<div id="cards"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+<div id="cards"><div class="cards-row"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div></div>
 
 <script type="module">
   import { App, applyHostStyleVariables, applyDocumentTheme, applyHostFonts }
@@ -140,7 +144,7 @@
         ${(c.fuentes ?? []).length ? `<div class="src extra">${c.fuentes.map((u, j) =>
             `<a data-u="${esc(u)}">Fuente ${j + 1}</a>`).join(" · ")}</div>` : ""}
         <div class="acts">
-          ${editable ? `<button data-act="edit" data-i="${i}">Editar</button>` : ""}
+          <button data-act="edit" data-i="${i}">${editable ? "Editar" : "Completar y guardar"}</button>
           <button data-act="web" data-i="${i}">Buscar en web</button>
         </div>
       </article>`;
@@ -160,9 +164,13 @@
 
   function cardEdicion(c, i) {
     const campos = c.campos ?? [];
+    const esCrear = !(c.ids && c.ids.product);
+    const codigoLinea = esCrear
+      ? `<div class="row"><span>Código</span><span>se asignará al guardar</span></div>`
+      : `<div class="row"><span>Código</span><span>${esc(c.codigo || "—")}</span></div>`;
     let html = `<form class="edit" data-i="${i}">
       <div class="prod">${esc(c.producto)}</div>
-      <div class="row"><span>Código</span><span>${esc(c.codigo || "—")}</span></div>`;
+      ${codigoLinea}`;
     let grupoActual = null;
     for (const campo of campos) {
       if (campo.table !== grupoActual) {
@@ -174,12 +182,12 @@
     html += `
       <div class="msg" data-i="${i}"></div>
       <div class="acts">
-        <button type="button" data-act="save" data-i="${i}">Guardar</button>
+        <button type="button" data-act="save" data-i="${i}">${esCrear ? "Guardar producto" : "Guardar"}</button>
         <button type="button" data-act="cancel" data-i="${i}">Cancelar</button>
       </div>
     </form>`;
     return `<article class="card">
-      <span class="badge bd">Editando</span>
+      <span class="badge ${esCrear ? "web" : "bd"}">${esCrear ? "Nuevo producto" : "Editando"}</span>
       ${html}
     </article>`;
   }
@@ -202,8 +210,17 @@
       $("cards").innerHTML = `<div class="empty">No hay productos para este filtro.</div>`;
       return;
     }
-    $("cards").innerHTML = items.map(({ c, i }) =>
-      editando.has(i) ? cardEdicion(c, i) : cardLectura(c, i)).join("");
+    // Primero los que encontró Claude (web), luego los de la base de datos.
+    const web = items.filter(({ c }) => c.origen !== "bd");
+    const bd = items.filter(({ c }) => c.origen === "bd");
+    const seccion = (titulo, grupo) => {
+      if (!grupo.length) return "";
+      const cs = grupo.map(({ c, i }) =>
+        editando.has(i) ? cardEdicion(c, i) : cardLectura(c, i)).join("");
+      return `<section><div class="sec-title">${esc(titulo)}</div><div class="cards-row">${cs}</div></section>`;
+    };
+    $("cards").innerHTML =
+      seccion("Buscados con Claude", web) + seccion("En la base de datos", bd);
 
     $("cards").querySelectorAll(".src a").forEach((a) => a.onclick = () => app.openLink({ url: a.dataset.u }));
     $("cards").querySelectorAll("button[data-act]").forEach((b) => {
@@ -224,30 +241,39 @@
     const form = $("cards").querySelector(`form.edit[data-i="${i}"]`);
     if (!form) return;
     const msg = form.querySelector(".msg");
+    const esCrear = !(card.ids && card.ids.product);
     const originales = Object.fromEntries((card.campos ?? []).map((c) => [c.key, c.value ?? ""]));
     const cambios = {};
     form.querySelectorAll("[data-key]").forEach((el) => {
       const k = el.dataset.key;
-      if (el.value !== (originales[k] ?? "")) cambios[k] = el.value;
+      if (esCrear) {
+        if (el.value.trim() !== "") cambios[k] = el.value;   // crear: mandar lo lleno
+      } else if (el.value !== (originales[k] ?? "")) {
+        cambios[k] = el.value;                                // editar: solo lo cambiado
+      }
     });
-    if (!Object.keys(cambios).length) { msg.textContent = "No hay cambios para guardar."; return; }
+    if (!Object.keys(cambios).length) {
+      msg.textContent = esCrear ? "Completá al menos el nombre del producto." : "No hay cambios para guardar.";
+      return;
+    }
 
     msg.textContent = "Guardando…";
-    try {
-      const res = await app.callServerTool({
-        name: "actualizar_producto",
-        arguments: {
+    const tool = esCrear ? "crear_producto" : "actualizar_producto";
+    const args = esCrear
+      ? { cambios, valor_usd: card.valor_usd ?? null }
+      : {
           product_id: card.ids.product,
           series_id: card.ids.series ?? null,
           admin_id: card.ids.admin ?? null,
           valor_usd: card.valor_usd ?? null,
           cambios,
-        },
-      });
+        };
+    try {
+      const res = await app.callServerTool({ name: tool, arguments: args });
       if (res.isError) { msg.textContent = "Error al guardar."; return; }
       const out = res.structuredContent;
       if (out && out.ok && out.card) {
-        data.cards[i] = out.card;
+        data.cards[i] = out.card;   // la card web pasa a ser de BD
         editando.delete(i);
         render();
       } else {
@@ -263,6 +289,7 @@
     const ref = [c.producto, c.administrador ? `(${c.administrador})` : "", c.codigo ? `[${c.codigo}]` : ""]
       .filter(Boolean).join(" ");
     await app.sendMessage({
+      role: "user",
       content: [{
         type: "text",
         text: `Busca en la web datos actualizados de este producto de inversión: ${ref}. `
@@ -272,8 +299,25 @@
     });
   }
 
+  // Abrir en el panel grande (fullscreen) automáticamente si el host lo permite.
+  async function autoExpandir() {
+    const ctx = app.getHostContext();
+    const modos = ctx?.availableDisplayModes ?? [];
+    if (ctx?.displayMode === "fullscreen" || !modos.includes("fullscreen")) return;
+    try {
+      const r = await app.requestDisplayMode({ mode: "fullscreen" });
+      document.body.classList.toggle("full", r?.mode === "fullscreen");
+      $("expand").textContent = r?.mode === "fullscreen" ? "Volver" : "Ver todo";
+    } catch { /* el host puede exigir gesto del usuario: queda "Ver todo" */ }
+  }
+
   // Registrar handlers ANTES de connect()
-  app.ontoolresult = ({ structuredContent }) => { data = structuredContent; editando.clear(); render(); };
+  app.ontoolresult = async ({ structuredContent }) => {
+    data = structuredContent;
+    editando.clear();
+    render();
+    await autoExpandir();
+  };
   app.onhostcontextchanged = (ctx) => aplicarContexto({ ...app.getHostContext(), ...ctx });
 
   $("expand").onclick = async () => {

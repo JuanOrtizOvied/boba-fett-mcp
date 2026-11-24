@@ -122,6 +122,38 @@ def _rango_rendimiento(rmin: Any, rmax: Any) -> str | None:
     return a or b
 
 
+# Parseo de porcentajes desde el texto libre que trae Claude (web) a los campos
+# numéricos del formulario. El valor que se deja es el PORCENTAJE (ej. "0.03"),
+# que coerce('pct', ...) convierte luego a fracción (0.0003) al guardar.
+_PCT_RANGO = re.compile(r"(-?\d+(?:[.,]\d+)?)\s*%?\s*[–—-]\s*(-?\d+(?:[.,]\d+)?)\s*%")
+_PCT_UNO = re.compile(r"(-?\d+(?:[.,]\d+)?)\s*%")
+
+
+def _pct_num(s: str) -> str:
+    return f"{float(s.replace(',', '.')):g}"
+
+
+def _rango_pct_texto(texto: str | None) -> tuple[str | None, str | None]:
+    """'7.50% – 9.50%' -> ('7.5','9.5'); '~12.9% anual' -> ('12.9', None)."""
+    if not texto:
+        return (None, None)
+    m = _PCT_RANGO.search(texto)
+    if m:
+        a, b = float(m.group(1).replace(",", ".")), float(m.group(2).replace(",", "."))
+        lo, hi = (a, b) if a <= b else (b, a)
+        return (f"{lo:g}", f"{hi:g}")
+    m = _PCT_UNO.search(texto)
+    return (_pct_num(m.group(1)), None) if m else (None, None)
+
+
+def _pct_uno_texto(texto: str | None) -> str | None:
+    """'TER 0.03%' -> '0.03' (primer porcentaje del texto)."""
+    if not texto:
+        return None
+    m = _PCT_UNO.search(texto)
+    return _pct_num(m.group(1)) if m else None
+
+
 def _serie_display(series: str | None) -> str | None:
     """'-' is the placeholder for a single/default class; show it as no series."""
     s = (series or "").strip()
@@ -396,12 +428,30 @@ async def construir_cards(
         cards.append(_card_desde_bd(prod, serie, arow, p.valor_usd, p.complemento_web))
 
     for w in productos_web:
+        prefill: dict[str, str] = {}
+        if w.producto:
+            prefill["name"] = w.producto
+        if w.administrador:
+            prefill["manager"] = w.administrador
+        mdb = moneda_bd(w.moneda)
+        if mdb:
+            prefill["currency"] = mdb
+        if w.serie:
+            prefill["series"] = w.serie
+        rmin, rmax = _rango_pct_texto(w.rendimiento)
+        if rmin:
+            prefill["return_min"] = rmin
+        if rmax:
+            prefill["return_max"] = rmax
+        cfee = _pct_uno_texto(w.comision)
+        if cfee:
+            prefill["management_fee_ter"] = cfee
         cards.append(
             {
                 "origen": "web",
                 "codigo": None,
                 "ids": {"product": None, "series": None, "admin": None},
-                "campos": [],
+                "campos": editar.campos_prefill(prefill),
                 "administrador": w.administrador,
                 "producto": w.producto,
                 "serie": w.serie,

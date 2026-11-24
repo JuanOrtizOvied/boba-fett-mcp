@@ -33,7 +33,13 @@ Herramientas de búsqueda general:
 - get_product(code): detalle completo de un producto (series y comisiones).
 - buscar_producto: búsqueda asistida por LLM sobre todo el catálogo.
 
-FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario):
+REGLA PRINCIPAL (OBLIGATORIA): cada vez que el usuario suba un Excel/archivo con una
+tabla cuyo encabezado incluya "Códigos" y "Cuenta bancaria y nombre exacto de la
+inversión", DEBES ejecutar el flujo de ficha completo y SIEMPRE terminar llamando a
+`mostrar_fichas`. El entregable para el usuario son las CARDS: un resumen de texto o una
+tabla en el chat NO reemplaza a `mostrar_fichas`. No pidas confirmación para mostrarlas.
+
+FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario) — en este orden:
 1. Lee el archivo con tu herramienta de código. Ubica la tabla de inversiones cuyo
    encabezado empieza con "Códigos" y "Cuenta bancaria y nombre exacto de la inversión".
    Cada fila hasta "Total" es un producto; el nombre viene como "Administrador – Producto"
@@ -43,8 +49,10 @@ FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario):
 3. Para cada resultado con requiere_web=true, usa TU búsqueda web (este servidor NO busca
    en la web) para obtener administrador, tipo, moneda, serie/clase, comisión, rendimiento y
    una descripción breve. CITA las fuentes en `fuentes`.
-4. Llama a `mostrar_fichas` UNA sola vez con los productos de BD encontrados (por código) y
-   los productos completados por web. NO repitas las cards en texto: da un resumen de 2-3 líneas.
+4. PASO FINAL OBLIGATORIO: llama a `mostrar_fichas` UNA sola vez con los productos de BD
+   encontrados (por código) y los completados por web. Hazlo SIEMPRE, aunque falten datos o
+   aunque algunos no se hayan encontrado: muestra lo que haya. Recién después da un resumen
+   de 2-3 líneas. NUNCA entregues la ficha como tabla/texto en lugar de llamar a `mostrar_fichas`.
 
 En la UI el usuario puede EDITAR cualquier campo de una card (salvo el código) y guardarlo;
 la card llama sola a `actualizar_producto`. Si el usuario toca "Buscar en web" en una card,
@@ -225,6 +233,38 @@ async def actualizar_producto(
         "card": card,
         "mensaje": f"{res['aplicados']} campo(s) actualizado(s).",
     }
+
+
+@mcp.tool
+async def crear_producto(
+    cambios: Annotated[
+        dict[str, Any],
+        Field(
+            description=(
+                "Mapa campo->valor para el producto NUEVO (forma de la UI). `name` es "
+                "obligatorio. Se crea una serie si hay campos de serie y un custodio si "
+                "hay campos de admin. El código se autogenera (BD-xxxxx)."
+            )
+        ),
+    ],
+    valor_usd: Annotated[
+        float | None, Field(description="Valor de la ficha, para redibujar la card.")
+    ] = None,
+) -> dict:
+    """Crea un producto NUEVO en el catálogo (INSERT) desde una card web.
+
+    Genera el próximo código BD-xxxxx (autoincremental), inserta en catalog_product
+    (+ serie + custodio si se completaron esos campos), todo con SQL parametrizado.
+    Devuelve {ok, code, card, mensaje}; la UI reemplaza la card web por la de BD.
+    """
+    res = await editar.crear_producto(cambios, valor_usd)
+    if not res["ok"]:
+        return {"ok": False, "code": None, "card": None,
+                "mensaje": "No se creó: " + "; ".join(res["errores"])}
+    ids = res["ids"]
+    card = await ficha.refrescar_card(ids["product"], ids["series"], ids["admin"], valor_usd)
+    return {"ok": True, "code": res["code"], "card": card,
+            "mensaje": f"Producto creado: {res['code']}."}
 
 
 @mcp.resource(

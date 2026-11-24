@@ -131,12 +131,48 @@ async def test_live_roundtrip() -> None:
         check(back["name"] == orig_name, "revert OK (name restaurado)")
 
 
+async def test_live_crear() -> None:
+    print("crear_producto real contra la BD (con cleanup):")
+    out = await editar.crear_producto(
+        {
+            "name": "TEST Nuevo Producto Web",
+            "manager": "Vanguard",
+            "currency": "dólares",
+            "management_fee_ter": "0.03",
+            "return_min": "12",
+            "administrator": "Interactive Brokers",
+        },
+        valor_usd=3850.0,
+    )
+    check(out["ok"] and out["code"].startswith("BD-"), f"creado con código ({out})")
+    if not out["ok"]:
+        return
+    ids = out["ids"]
+    card = await ficha.refrescar_card(ids["product"], ids["series"], ids["admin"], 3850.0)
+    ok_card = card and card["origen"] == "bd" and card["rendimiento"] == "12.00%" and card["comision"] == "0.03%"
+    check(bool(ok_card), "card de BD con rendimiento/comisión del INSERT")
+    # name obligatorio
+    sin_nombre = await editar.crear_producto({"manager": "X"})
+    check(sin_nombre["ok"] is False, "sin name -> no crea")
+    # CLEANUP: hard-delete the created rows (test fixture, not real data).
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if ids["admin"]:
+            await conn.execute("DELETE FROM catalog_product_series_admin WHERE id = $1", ids["admin"])
+        if ids["series"]:
+            await conn.execute("DELETE FROM catalog_product_series WHERE id = $1", ids["series"])
+        await conn.execute("DELETE FROM catalog_product WHERE id = $1", ids["product"])
+        gone = await conn.fetchrow("SELECT 1 FROM catalog_product WHERE id = $1", ids["product"])
+    check(gone is None, "cleanup OK (producto de prueba borrado)")
+
+
 async def main() -> None:
     test_coercion()
     test_whitelist()
     await test_rechazo()
     await test_client()
     await test_live_roundtrip()
+    await test_live_crear()
     await close_pool()
     print()
     if _failures:
