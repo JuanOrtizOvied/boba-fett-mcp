@@ -1,0 +1,144 @@
+"""Runnable checks for the inmuebles (property_holding) feature (no pytest).
+
+    uv run python tests/test_inmuebles.py
+
+Covers:
+  - _prefill_desde_item(): country-derived jsonb classification + pct display;
+  - _coerce_cambios(): whitelist rejects unknown fields, pct/num coercion;
+  - in-memory fastmcp.Client: actualizar_inmueble / crear_inmueble registered and
+    mostrar_fichas accepts the `inmuebles` argument;
+  - LIVE DB: match INM-00055 by code (similitud 100), a non-match -> new card,
+    update round-trip on INM-00055 (reverted), and create + hard-delete cleanup.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+
+from fastmcp import Client
+
+from boba_fett_mcp import database as db
+from boba_fett_mcp import inmuebles as m
+from boba_fett_mcp.inmuebles import ItemInmueble
+from boba_fett_mcp.server import mcp
+
+_failures: list[str] = []
+
+
+def check(cond: bool, label: str) -> None:
+    print(f"  {'PASS' if cond else 'FAIL'}  {label}")
+    if not cond:
+        _failures.append(label)
+
+
+def test_prefill() -> None:
+    print("_prefill_desde_item():")
+    it = ItemInmueble(
+        nombre="Casa X", cliente="Juan", pais="Perú", uso="Renta",
+        ownership_pct=0.5, valor_usd=100000, alquiler_mensual_usd=500,
+    )
+    pre = m._prefill_desde_item(it)
+    check(pre["name"] == "Casa X", "name")
+    check(pre["client"] == "Juan", "client")
+    check(pre["ownership_pct"] == "50", f"ownership_pct 0.5 -> '50' ({pre['ownership_pct']})")
+    check(pre["asset_class"] == "Inmobiliario Directo | 100", "asset_class derivado")
+    check(pre["geographic_focus"] == "Perú | 100", "geographic_focus = país")
+    check(pre["underlying"] == "Propiedades Directas Perú | 100", "underlying derivado")
+    check(pre["currency"] == "dólares", "currency por defecto")
+
+
+def test_coerce() -> None:
+    print("_coerce_cambios():")
+    cols, err = m._coerce_cambios({"ownership_pct": "50", "estimated_value_usd": "100000", "code": "INM-1"})
+    check("code" not in cols, "code NO editable (rechazado)")
+    check(any("code" in e for e in err), "error menciona code")
+    check(abs(cols["ownership_pct"] - 0.5) < 1e-9, f"pct 50 -> 0.5 ({cols['ownership_pct']})")
+    check(cols["estimated_value_usd"] == 100000.0, "num 100000")
+    cols2, err2 = m._coerce_cambios({"monthly_rent_usd": "no-num"})
+    check(bool(err2), "num inválido produce error")
+
+
+async def test_client() -> None:
+    print("fastmcp.Client (en memoria):")
+    async with Client(mcp) as c:
+        tools = {t.name for t in await c.list_tools()}
+        check("actualizar_inmueble" in tools, "actualizar_inmueble registrada")
+        check("crear_inmueble" in tools, "crear_inmueble registrada")
+        mf = next(t for t in await c.list_tools() if t.name == "mostrar_fichas")
+        props = (getattr(mf, "input_schema", None) or mf.inputSchema or {}).get("properties", {})
+        check("inmuebles" in props, "mostrar_fichas acepta `inmuebles`")
+
+
+async def test_live() -> None:
+    print("LIVE DB:")
+    # match by code
+    cards = await m.construir_cards_inmuebles([
+        ItemInmueble(codigo="INM-00055", nombre="Departamento Calle Van der Gen", cliente="Pedro de Zavala")
+    ])
+    c = cards[0]
+    check(c["origen"] == "inmueble", "origen inmueble")
+    check(c["codigo"] == "INM-00055", "match por código INM-00055")
+    check(c["similitud"] == 100, "similitud 100 por código")
+    check(c["ids"]["holding"] is not None, "ids.holding presente")
+    hid = c["ids"]["holding"]
+
+    # non-match -> new
+    nuevos = await m.construir_cards_inmuebles([
+        ItemInmueble(codigo="No aplica", nombre="Zzqwx inexistente 9999", cliente="Pedro de Zavala")
+    ])
+    n = nuevos[0]
+    check(n["ids"]["holding"] is None, "no-match -> holding None (nuevo)")
+    check(n["similitud"] == 0, "nuevo similitud 0")
+    check(any(k["key"] == "client" for k in n["campos"]), "campos prefill incluye client")
+
+    # update round-trip (revert)
+    pool = await db.get_pool()
+    async with pool.acquire() as conn:
+        before = await conn.fetchval("SELECT monthly_rent_usd FROM property_holding WHERE id=$1", hid)
+    res = await m.actualizar_inmueble(hid, {"monthly_rent_usd": "4321"})
+    check(res["ok"] and res["aplicados"] == 1, "actualizar_inmueble ok")
+    async with pool.acquire() as conn:
+        after = await conn.fetchval("SELECT monthly_rent_usd FROM property_holding WHERE id=$1", hid)
+        check(float(after) == 4321.0, f"escribió monthly_rent_usd ({after})")
+        await conn.execute("UPDATE property_holding SET monthly_rent_usd=$2 WHERE id=$1", hid, before)
+        reverted = await conn.fetchval("SELECT monthly_rent_usd FROM property_holding WHERE id=$1", hid)
+    check((reverted is None and before is None) or float(reverted) == float(before), "revert OK")
+
+    # create + hard-delete cleanup
+    cr = await m.crear_inmueble({
+        "name": "TEST inmueble borrar", "client": "QA Bot",
+        "geographic_focus": "Perú | 100", "estimated_value_usd": "123456",
+    })
+    check(cr["ok"] and cr["code"].startswith("INM-"), f"crear_inmueble code ({cr.get('code')})")
+    new_id = cr["ids"]["holding"] if cr["ok"] else None
+    if new_id is not None:
+        async with pool.acquire() as conn:
+            got = await conn.fetchrow("SELECT code, name, client FROM property_holding WHERE id=$1", new_id)
+            check(got["name"] == "TEST inmueble borrar" and got["client"] == "QA Bot", "fila creada correcta")
+            await conn.execute("DELETE FROM property_holding WHERE id=$1", new_id)
+            gone = await conn.fetchval("SELECT count(*) FROM property_holding WHERE id=$1", new_id)
+            check(gone == 0, "cleanup: fila eliminada")
+
+    # name/client required
+    bad = await m.crear_inmueble({"name": "sin cliente"})
+    check(not bad["ok"] and any("cliente" in e for e in bad["errores"]), "create exige client")
+    await db.close_pool()
+
+
+async def main() -> None:
+    test_prefill()
+    test_coerce()
+    await test_client()
+    await test_live()
+    print()
+    if _failures:
+        print(f"{len(_failures)} FALLO(S):")
+        for f in _failures:
+            print("  -", f)
+        sys.exit(1)
+    print("TODOS LOS CHECKS PASARON")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

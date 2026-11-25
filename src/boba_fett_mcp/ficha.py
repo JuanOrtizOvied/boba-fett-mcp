@@ -64,6 +64,13 @@ class ItemBD(BaseModel):
     code: str = Field(description="Código BD-xxxxx del producto encontrado en la base")
     serie: str | None = Field(None, description="Serie elegida, ej. 'Clase A' (opcional)")
     valor_usd: float | None = None
+    similitud: float | None = Field(
+        None,
+        description=(
+            "Porcentaje 0-100 de similitud con la BD. Usa el `score` de "
+            "buscar_productos_ficha: round(score*100); 100 si coincidió por código."
+        ),
+    )
     complemento_web: ProductoWeb | None = Field(
         None, description="Datos web para rellenar campos faltantes de este producto"
     )
@@ -261,10 +268,12 @@ ORDER BY series, administrator
 """
 
 
-def _card_desde_bd(prod, serie, arow, valor_usd, web: ProductoWeb | None) -> dict:
+def _card_desde_bd(prod, serie, arow, valor_usd, web: ProductoWeb | None,
+                   similitud: float | None = None) -> dict:
     return {
         "origen": "bd",
         "codigo": prod["code"],
+        "similitud": similitud,
         "ids": {
             "product": prod["id"],
             "series": serie["id"] if serie else None,
@@ -319,7 +328,8 @@ async def _buscar_uno(conn, item: ItemFicha) -> dict:
         cands = [a for a in admin_rows if a["series"] == serie["series"]]
         arow = next((a for a in cands if a["billing_currency"] == mdb), cands[0] if cands else None)
 
-    card = _card_desde_bd(row, serie, arow, item.valor_usd, None)
+    sim = 100 if score is None else round(score * 100)
+    card = _card_desde_bd(row, serie, arow, item.valor_usd, None, similitud=sim)
     # A missing class ('-') is normal for single-class products; don't report it.
     faltan = [k for k in ("rendimiento", "comision") if card.get(k) is None]
     return {
@@ -425,7 +435,9 @@ async def construir_cards(
         if serie is not None:
             cands = [a for a in admin_rows if a["series"] == serie["series"]]
             arow = cands[0] if cands else None
-        cards.append(_card_desde_bd(prod, serie, arow, p.valor_usd, p.complemento_web))
+        cards.append(
+            _card_desde_bd(prod, serie, arow, p.valor_usd, p.complemento_web, p.similitud)
+        )
 
     for w in productos_web:
         prefill: dict[str, str] = {}
@@ -450,6 +462,7 @@ async def construir_cards(
             {
                 "origen": "web",
                 "codigo": None,
+                "similitud": 0,
                 "ids": {"product": None, "series": None, "admin": None},
                 "campos": editar.campos_prefill(prefill),
                 "administrador": w.administrador,
@@ -468,6 +481,29 @@ async def construir_cards(
 
     total = sum((c.get("valor_usd") or 0) for c in cards)
     return cards, float(total)
+
+
+_COLS_ALLOC = ("asset_class", "geographic_focus", "underlying")
+
+
+async def opciones_alloc() -> dict[str, list[str]]:
+    """Distinct names used across the catalog for each jsonb allocation column.
+
+    Feeds the dropdowns of the Activo / Geografía / Subyacente fields in the UI.
+    Column names come only from _COLS_ALLOC (fixed), never from user input.
+    """
+    pool = await db.get_pool()
+    out: dict[str, list[str]] = {}
+    async with pool.acquire() as conn:
+        for col in _COLS_ALLOC:
+            rows = await conn.fetch(
+                f"SELECT DISTINCT e->>'name' AS name "
+                f"FROM catalog_product p, LATERAL jsonb_array_elements(p.{col}) e "
+                f"WHERE p.is_deleted = false AND e->>'name' IS NOT NULL AND e->>'name' <> '' "
+                f"ORDER BY name"
+            )
+            out[col] = [r["name"] for r in rows]
+    return out
 
 
 async def refrescar_card(
@@ -509,4 +545,4 @@ async def refrescar_card(
                 """,
                 admin_id,
             )
-    return _card_desde_bd(prod, serie, arow, valor_usd, None)
+    return _card_desde_bd(prod, serie, arow, valor_usd, None, similitud=100)

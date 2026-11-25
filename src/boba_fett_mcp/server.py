@@ -11,6 +11,7 @@ from fastmcp.tools import ToolResult
 from pydantic import Field
 
 from boba_fett_mcp import editar, ficha, llm_search, repository
+from boba_fett_mcp import inmuebles as inmuebles_mod
 from boba_fett_mcp.config import (
     get_allowed_hosts,
     get_host_origin_protection,
@@ -20,10 +21,11 @@ from boba_fett_mcp.config import (
     get_transport,
 )
 from boba_fett_mcp.ficha import ItemBD, ItemFicha, ProductoWeb
+from boba_fett_mcp.inmuebles import ItemInmueble
 from boba_fett_mcp.models import BuscarResultado, ProductDetail, ProductSummary
 
 UI_URI = "ui://fichas/cards.html"
-UI_HTML = (Path(__file__).parent / "cards.html").read_text(encoding="utf-8")
+_UI_PATH = Path(__file__).parent / "cards.html"
 
 _INSTRUCCIONES = """\
 Catálogo de productos de inversión organizados por ADMINISTRADOR -> PRODUCTO -> SERIE.
@@ -40,23 +42,37 @@ inversión", DEBES ejecutar el flujo de ficha completo y SIEMPRE terminar llaman
 tabla en el chat NO reemplaza a `mostrar_fichas`. No pidas confirmación para mostrarlas.
 
 FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario) — en este orden:
-1. Lee el archivo con tu herramienta de código. Ubica la tabla de inversiones cuyo
-   encabezado empieza con "Códigos" y "Cuenta bancaria y nombre exacto de la inversión".
-   Cada fila hasta "Total" es un producto; el nombre viene como "Administrador – Producto"
-   (guion largo) y a veces "(Falta dato) – Producto" o con la clase al final, ej. "(A)".
-   IGNORA inmuebles y deudas.
-2. Llama a `buscar_productos_ficha` UNA sola vez con TODAS las filas.
-3. Para cada resultado con requiere_web=true, usa TU búsqueda web (este servidor NO busca
-   en la web) para obtener administrador, tipo, moneda, serie/clase, comisión, rendimiento y
-   una descripción breve. CITA las fuentes en `fuentes`.
-4. PASO FINAL OBLIGATORIO: llama a `mostrar_fichas` UNA sola vez con los productos de BD
-   encontrados (por código) y los completados por web. Hazlo SIEMPRE, aunque falten datos o
-   aunque algunos no se hayan encontrado: muestra lo que haya. Recién después da un resumen
-   de 2-3 líneas. NUNCA entregues la ficha como tabla/texto en lugar de llamar a `mostrar_fichas`.
+1. Lee el archivo con tu herramienta de código. Hay DOS tablas que debes procesar
+   (IGNORA solo la tabla de "Deudas"):
+   a) ACTIVOS FINANCIEROS: encabezado "Códigos" + "Cuenta bancaria y nombre exacto de la
+      inversión". Cada fila hasta "Total" es un producto; el nombre viene como
+      "Administrador – Producto" (guion largo), a veces "(Falta dato) – Producto" o con la
+      clase al final, ej. "(A)".
+   b) INMUEBLES: encabezado "Códigos" + "Inmuebles (u otras propiedades)" + "Pais" +
+      "Pertenencia" + "% de Pertenencía" + "Valor estimado (USD)" + "Monto de alquiler
+      mensual (USD)" + "Uso de la propiedad". Cada fila hasta "Total" es un inmueble. El
+      código es "INM-xxxxx" o "No aplica" (nuevo). Determina el `cliente` del inmueble a
+      partir de la ficha (cabecera "Nombres y Apellidos" o las notas, p.ej. "a nombre de X").
+2. Llama a `buscar_productos_ficha` UNA sola vez con TODAS las filas financieras.
+3. Para cada resultado financiero con requiere_web=true, usa TU búsqueda web (este servidor
+   NO busca en la web) para obtener administrador, tipo, moneda, serie/clase, comisión,
+   rendimiento y una descripción breve. CITA las fuentes en `fuentes`. Los INMUEBLES NO
+   requieren búsqueda web.
+4. PASO FINAL OBLIGATORIO: llama a `mostrar_fichas` UNA sola vez con:
+   - `productos_bd`: los financieros encontrados en BD. En cada uno pasa `similitud` =
+     round(score*100) del resultado de buscar_productos_ficha (100 si el score fue "por_codigo").
+   - `productos_web`: los financieros completados por web.
+   - `inmuebles`: TODAS las filas de inmuebles (el servidor los busca en property_holding,
+     por código o por nombre, y calcula la similitud).
+   Hazlo SIEMPRE, aunque falten datos o aunque algunos no se hayan encontrado: muestra lo que
+   haya. Recién después da un resumen de 2-3 líneas. NUNCA entregues la ficha como tabla/texto
+   en lugar de llamar a `mostrar_fichas`. Cada card muestra su % de similitud con la BD y las
+   cards se ordenan: primero los nuevos (web), luego los inmuebles, luego los de BD.
 
 En la UI el usuario puede EDITAR cualquier campo de una card (salvo el código) y guardarlo;
-la card llama sola a `actualizar_producto`. Si el usuario toca "Buscar en web" en una card,
-te llegará un mensaje pidiendo datos actualizados de ese producto: búscalo en la web, cita
+las cards financieras llaman a `actualizar_producto`/`crear_producto` y las de inmueble a
+`actualizar_inmueble`/`crear_inmueble`. Si el usuario toca "Buscar en web" en una card
+financiera, te llegará un mensaje pidiendo datos actualizados: búscalo en la web, cita
 fuentes y vuelve a llamar `mostrar_fichas` con el dato corregido.
 """
 
@@ -168,22 +184,41 @@ async def buscar_productos_ficha(items: list[ItemFicha]) -> dict:
 async def mostrar_fichas(
     productos_bd: list[ItemBD] = [],
     productos_web: list[ProductoWeb] = [],
+    inmuebles: list[ItemInmueble] = [],
     titulo: str = "Productos de la ficha patrimonial",
 ) -> ToolResult:
-    """Muestra al usuario las cards de todos los productos de la ficha (BD + web).
+    """Muestra al usuario las cards de toda la ficha (financieros BD + web + inmuebles).
 
-    Llamar UNA sola vez al final, con todos los productos. Devuelve un resumen
-    corto para el chat y el structured_content que dibuja la UI de cards.
+    Llamar UNA sola vez al final, con todos los ítems. Devuelve un resumen corto
+    para el chat y el structured_content que dibuja la UI de cards. Las cards se
+    ordenan en la UI: primero los nuevos (web), luego los inmuebles, luego los de BD.
     """
     cards, total = await ficha.construir_cards(productos_bd, productos_web)
+    cards_inm = await inmuebles_mod.construir_cards_inmuebles(inmuebles)
+    total += sum((c.get("valor_usd") or 0) for c in cards_inm)
+    cards = cards + cards_inm
+
+    # Dropdowns: union of the catalog and property_holding distinct allocation names.
+    opciones = await ficha.opciones_alloc()
+    op_inm = await inmuebles_mod.opciones_alloc()
+    for col, valores in op_inm.items():
+        opciones[col] = sorted(set(opciones.get(col, [])) | set(valores))
+
     de_bd = sum(c["origen"] == "bd" for c in cards)
+    de_inm = sum(c["origen"] == "inmueble" for c in cards)
+    de_web = len(cards) - de_bd - de_inm
     resumen = (
-        f"{len(cards)} productos ({de_bd} de base de datos, {len(cards) - de_bd} de web), "
+        f"{len(cards)} ítems ({de_web} nuevos, {de_inm} inmuebles, {de_bd} de base de datos), "
         f"total USD {total:,.0f}."
     )
     return ToolResult(
         content=resumen,
-        structured_content={"titulo": titulo, "total_usd": total, "cards": cards},
+        structured_content={
+            "titulo": titulo,
+            "total_usd": total,
+            "cards": cards,
+            "opciones": opciones,
+        },
     )
 
 
@@ -267,6 +302,68 @@ async def crear_producto(
             "mensaje": f"Producto creado: {res['code']}."}
 
 
+@mcp.tool
+async def actualizar_inmueble(
+    holding_id: Annotated[int, Field(description="id de property_holding de la card.")],
+    cambios: Annotated[
+        dict[str, Any],
+        Field(
+            description=(
+                "Mapa campo->valor nuevo (forma de la UI). Claves permitidas: las de "
+                "`campos` de la card del inmueble (name, client, usage, ownership_pct, "
+                "estimated_value_usd, monthly_rent_usd, asset_class, geographic_focus, "
+                "underlying, return_min/max, flows_min/max, etc.). El código NO es editable."
+            )
+        ),
+    ],
+    valor_usd: Annotated[
+        float | None, Field(description="Valor de la ficha, para redibujar la card.")
+    ] = None,
+) -> dict:
+    """Guarda ediciones de una card de inmueble en property_holding (Postgres).
+
+    Valida contra una whitelist de columnas, convierte por tipo y escribe con SQL
+    parametrizado por id, con guard is_deleted=false y updated_at=now(). Devuelve
+    {ok, aplicados, card, mensaje}; la UI reemplaza la card con la devuelta.
+    """
+    res = await inmuebles_mod.actualizar_inmueble(holding_id, cambios)
+    if not res["ok"]:
+        return {"ok": False, "aplicados": 0, "card": None,
+                "mensaje": "No se guardó: " + "; ".join(res["errores"])}
+    card = await inmuebles_mod.refrescar_inmueble(holding_id, valor_usd)
+    return {"ok": True, "aplicados": res["aplicados"], "card": card,
+            "mensaje": f"{res['aplicados']} campo(s) actualizado(s)."}
+
+
+@mcp.tool
+async def crear_inmueble(
+    cambios: Annotated[
+        dict[str, Any],
+        Field(
+            description=(
+                "Mapa campo->valor para el inmueble NUEVO (forma de la UI). `name` y "
+                "`client` son obligatorios. El código se autogenera (INM-xxxxx)."
+            )
+        ),
+    ],
+    valor_usd: Annotated[
+        float | None, Field(description="Valor de la ficha, para redibujar la card.")
+    ] = None,
+) -> dict:
+    """Crea un inmueble NUEVO en property_holding (INSERT) desde una card.
+
+    Genera el próximo código INM-xxxxx (autoincremental), inserta con SQL
+    parametrizado. Devuelve {ok, code, card, mensaje}; la UI reemplaza la card.
+    """
+    res = await inmuebles_mod.crear_inmueble(cambios, valor_usd)
+    if not res["ok"]:
+        return {"ok": False, "code": None, "card": None,
+                "mensaje": "No se creó: " + "; ".join(res["errores"])}
+    card = await inmuebles_mod.refrescar_inmueble(res["ids"]["holding"], valor_usd)
+    return {"ok": True, "code": res["code"], "card": card,
+            "mensaje": f"Inmueble creado: {res['code']}."}
+
+
 @mcp.resource(
     UI_URI,
     app=AppConfig(
@@ -275,8 +372,12 @@ async def crear_producto(
     ),
 )
 def cards_ui() -> str:
-    """Recurso UI (MCP Apps) con el carrusel/grilla de cards."""
-    return UI_HTML
+    """Recurso UI (MCP Apps) con el carrusel/grilla de cards.
+
+    Se lee del disco en cada request para que un cambio en cards.html se vea sin
+    reiniciar el server (el cliente vuelve a pedir el recurso en cada render).
+    """
+    return _UI_PATH.read_text(encoding="utf-8")
 
 
 def main() -> None:
