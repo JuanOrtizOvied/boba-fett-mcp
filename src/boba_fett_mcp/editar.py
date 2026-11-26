@@ -79,6 +79,13 @@ _TABLA_SQL = {
     "admin": "catalog_product_series_admin",
 }
 
+# Alloc columns whose names are a CLOSED list (the UI shows a <select>, the server
+# rejects anything off-list). geographic_focus admits only these 5 buckets BD-wide.
+GEO_FOCUS_PERMITIDOS: tuple[str, ...] = (
+    "EEUU", "Desarrollados ex-US", "Emergentes ex-Perú", "Latam ex-Perú", "Perú",
+)
+ALLOC_ENUM: dict[str, tuple[str, ...]] = {"geographic_focus": GEO_FOCUS_PERMITIDOS}
+
 
 # --------------------------------------------------------------- alloc helpers
 
@@ -182,6 +189,32 @@ def display(kind: str, raw: Any) -> str:
     return ""
 
 
+def validar_alloc_enum(column: str, raw_json: Any) -> str | None:
+    """For a closed-list alloc column, ensure every name is allowed.
+
+    `raw_json` is the coerced jsonb text ([{name,slugs,percentage}]). Returns an
+    error message if any name is off-list, else None. Columns without a whitelist
+    (asset_class, underlying) always pass.
+    """
+    permitido = ALLOC_ENUM.get(column)
+    if not permitido:
+        return None
+    try:
+        items = json.loads(raw_json) if isinstance(raw_json, str) else (raw_json or [])
+    except (ValueError, TypeError):
+        return None
+    malos = [
+        n for it in items if isinstance(it, dict)
+        and (n := str(it.get("name", "")).strip()) and n not in permitido
+    ]
+    if malos:
+        return (
+            f"valor no permitido: {', '.join(malos)}. "
+            f"Opciones válidas: {', '.join(permitido)}"
+        )
+    return None
+
+
 def campos_de_card(prod_row: Any, serie_row: Any, admin_row: Any) -> list[dict]:
     """Editable descriptors for one card: {key,label,kind,table,value}."""
     out: list[dict] = []
@@ -198,6 +231,7 @@ def campos_de_card(prod_row: Any, serie_row: Any, admin_row: Any) -> list[dict]:
                     "kind": c.kind,
                     "table": c.table,
                     "value": display(c.kind, row[c.column]),
+                    "estricto": c.column in ALLOC_ENUM,
                 }
             )
     return out
@@ -219,6 +253,7 @@ def campos_prefill(prefill: dict[str, str]) -> list[dict]:
                     "kind": c.kind,
                     "table": c.table,
                     "value": prefill.get(c.key, ""),
+                    "estricto": c.column in ALLOC_ENUM,
                 }
             )
     return out
@@ -252,9 +287,15 @@ async def actualizar_producto(
             errores.append(f"no hay fila de {campo.table} para editar '{key}'")
             continue
         try:
-            por_tabla[campo.table][campo.column] = coerce(campo.kind, value)
+            v = coerce(campo.kind, value)
         except CoercionError as exc:
             errores.append(f"{campo.label}: {exc}")
+            continue
+        enum_err = validar_alloc_enum(campo.column, v) if campo.kind == "alloc" else None
+        if enum_err:
+            errores.append(f"{campo.label}: {enum_err}")
+            continue
+        por_tabla[campo.table][campo.column] = v
 
     if errores:
         return {"ok": False, "code": None, "aplicados": 0, "errores": errores}
@@ -334,6 +375,10 @@ async def crear_producto(cambios: dict[str, Any], valor_usd: float | None = None
             v = coerce(campo.kind, value)
         except CoercionError as exc:
             errores.append(f"{campo.label}: {exc}")
+            continue
+        enum_err = validar_alloc_enum(campo.column, v) if campo.kind == "alloc" else None
+        if enum_err:
+            errores.append(f"{campo.label}: {enum_err}")
             continue
         if v is not None and v != "[]":
             por_tabla[campo.table][campo.column] = v

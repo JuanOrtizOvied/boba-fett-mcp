@@ -31,11 +31,17 @@ assets first, then inmuebles, then financial assets found in the DB.
   ownership_pct shown as its own field. No ownership-adjustment of the total.
 - No web step for inmuebles (server never searches; inmuebles need no web gap).
 - geographic_focus is a strict whitelist (BD values): EEUU, Desarrollados ex-US,
-  Emergentes ex-Perú, Latam ex-Perú, Perú. The Excel brings the raw country, so the
-  prefill maps país -> bucket (`geo_focus_de_pais`, `_PAIS_A_GEO`); unknown country
-  leaves geographic_focus EMPTY (user picks from the dropdown, which always offers
-  the 5). asset_class ("Inmobiliario Directo") and underlying ("Propiedades Directas
-  <país>") keep the raw country — only geographic_focus is whitelisted. (2026-11-25)
+  Emergentes ex-Perú, Latam ex-Perú, Perú. Single source of truth:
+  `editar.GEO_FOCUS_PERMITIDOS` / `editar.ALLOC_ENUM`. The Excel brings the raw
+  country, so the prefill maps país -> bucket (`geo_focus_de_pais`, `_PAIS_A_GEO`);
+  unknown country leaves geographic_focus EMPTY. asset_class ("Inmobiliario Directo")
+  and underlying ("Propiedades Directas <país>") keep the raw country — only
+  geographic_focus is whitelisted. (2026-11-25)
+- The dropdown GUIDES and ENFORCES: the UI renders a closed `<select>` for strict
+  alloc fields (campo `estricto=true`, options from `data.opciones[key]`), and the
+  server REJECTS any off-list value on save via `editar.validar_alloc_enum` (wired
+  into actualizar/crear for both products and inmuebles). UI enforcement alone isn't
+  trusted; server validation is the real guarantee. (2026-11-25)
 
 ## Field kinds (property_holding, `code` excluded, is_deleted/timestamps excluded)
 - text : client, name, manager, administrator, currency, investment_horizon, usage

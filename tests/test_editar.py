@@ -60,6 +60,33 @@ def test_whitelist() -> None:
           "campos esperados presentes")
 
 
+def test_geo_focus_enum() -> None:
+    print("geographic_focus (whitelist cerrada):")
+    valido = editar.coerce("alloc", "Perú | 100")
+    check(editar.validar_alloc_enum("geographic_focus", valido) is None, "Perú válido")
+    invalido = editar.coerce("alloc", "Chile | 100")
+    check(editar.validar_alloc_enum("geographic_focus", invalido) is not None, "Chile inválido")
+    multi = editar.coerce("alloc", "EEUU | 60\nMarte | 40")
+    err = editar.validar_alloc_enum("geographic_focus", multi)
+    check(err is not None and "Marte" in err, "reporta el valor fuera de lista (Marte)")
+    # Columnas sin whitelist siempre pasan.
+    libre = editar.coerce("alloc", "Cualquier cosa | 100")
+    check(editar.validar_alloc_enum("asset_class", libre) is None, "asset_class sin whitelist pasa")
+    check(editar.validar_alloc_enum("underlying", libre) is None, "underlying sin whitelist pasa")
+    # Las descriptors marcan estricto en geographic_focus (UI -> <select>).
+    campos = {c["key"]: c for c in editar.campos_prefill({})}
+    check(campos["geographic_focus"]["estricto"] is True, "geographic_focus estricto=True")
+    check(campos["asset_class"]["estricto"] is False, "asset_class estricto=False")
+
+
+async def test_rechazo_geo() -> None:
+    print("actualizar_producto OBLIGA la whitelist de geographic_focus:")
+    out = await editar.actualizar_producto(1, None, None, {"geographic_focus": "Chile | 100"})
+    check(out["ok"] is False and out["aplicados"] == 0, "ok=false, nada aplicado")
+    check(any("geographic_focus" in e.lower() or "Geografía" in e for e in out["errores"]),
+          "reporta el campo geográfico inválido")
+
+
 async def test_rechazo() -> None:
     print("actualizar_producto rechaza campos no permitidos (sin escribir):")
     out = await editar.actualizar_producto(1, None, None, {"code": "HACK", "foo": "bar"})
@@ -169,7 +196,9 @@ async def test_live_crear() -> None:
 async def main() -> None:
     test_coercion()
     test_whitelist()
+    test_geo_focus_enum()
     await test_rechazo()
+    await test_rechazo_geo()
     await test_client()
     await test_live_roundtrip()
     await test_live_crear()

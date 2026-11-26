@@ -79,6 +79,21 @@ def test_coerce() -> None:
     cols2, err2 = m._coerce_cambios({"monthly_rent_usd": "no-num"})
     check(bool(err2), "num inválido produce error")
 
+    # geographic_focus: el server OBLIGA la whitelist (no solo guía en la UI).
+    ok_cols, ok_err = m._coerce_cambios({"geographic_focus": "Perú | 100"})
+    check(not ok_err, "geographic_focus válido pasa")
+    bad_cols, bad_err = m._coerce_cambios({"geographic_focus": "Chile | 100"})
+    check(any("geographic_focus" in e for e in bad_err), "geographic_focus fuera de lista -> error")
+    check("geographic_focus" not in bad_cols, "no escribe geographic_focus inválido")
+    # asset_class NO es whitelist: texto libre pasa.
+    _, ac_err = m._coerce_cambios({"asset_class": "Inmobiliario Directo | 100"})
+    check(not ac_err, "asset_class libre pasa")
+
+    # Las descriptors marcan estricto en geographic_focus (UI -> <select>).
+    campos = {c["key"]: c for c in m.campos_prefill_inmueble({})}
+    check(campos["geographic_focus"]["estricto"] is True, "geographic_focus estricto=True")
+    check(campos["asset_class"]["estricto"] is False, "asset_class estricto=False")
+
 
 async def test_client() -> None:
     print("fastmcp.Client (en memoria):")

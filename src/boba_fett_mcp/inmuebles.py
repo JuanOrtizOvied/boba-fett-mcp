@@ -33,13 +33,11 @@ UMBRAL = 0.40
 
 _CODE_RE = re.compile(r"^INM-\d+$", re.IGNORECASE)
 
-# geographic_focus solo admite estos 5 valores (whitelist de la BD). El Excel trae
-# el país crudo del inmueble; lo mapeamos al bucket correcto. Un país que no está
-# en el mapa deja geographic_focus VACÍO para que el usuario lo elija del
-# desplegable (que ofrece justamente estos valores), en vez de escribir uno inválido.
-GEO_FOCUS_PERMITIDOS = (
-    "EEUU", "Desarrollados ex-US", "Emergentes ex-Perú", "Latam ex-Perú", "Perú",
-)
+# geographic_focus solo admite 5 valores (whitelist de la BD, única fuente de verdad
+# en editar.GEO_FOCUS_PERMITIDOS). El Excel trae el país crudo del inmueble; lo
+# mapeamos al bucket correcto. Un país que no está en el mapa deja geographic_focus
+# VACÍO para que el usuario lo elija del desplegable, en vez de escribir uno inválido.
+GEO_FOCUS_PERMITIDOS = editar.GEO_FOCUS_PERMITIDOS
 
 _PAIS_A_GEO = {
     "peru": "Perú",
@@ -201,6 +199,7 @@ def campos_de_inmueble(row: Any) -> list[dict]:
             "kind": kind,
             "table": grupo,
             "value": editar.display(kind, row[col]),
+            "estricto": col in editar.ALLOC_ENUM,
         }
         for key, label, grupo, col, kind in _CAMPOS
     ]
@@ -215,6 +214,7 @@ def campos_prefill_inmueble(prefill: dict[str, str]) -> list[dict]:
             "kind": kind,
             "table": grupo,
             "value": prefill.get(key, ""),
+            "estricto": col in editar.ALLOC_ENUM,
         }
         for key, label, grupo, col, kind in _CAMPOS
     ]
@@ -360,9 +360,15 @@ def _coerce_cambios(cambios: dict[str, Any]) -> tuple[dict[str, Any], list[str]]
             continue
         col, kind = campo
         try:
-            cols[col] = editar.coerce(kind, value)
+            v = editar.coerce(kind, value)
         except editar.CoercionError as exc:
             errores.append(f"{key}: {exc}")
+            continue
+        enum_err = editar.validar_alloc_enum(col, v) if kind == "alloc" else None
+        if enum_err:
+            errores.append(f"{key}: {enum_err}")
+            continue
+        cols[col] = v
     return cols, errores
 
 
