@@ -83,8 +83,13 @@ async def test_client() -> None:
                         producto="iShares Core S&P 500 ETF",
                         administrador="BlackRock",
                         moneda="Dólares",
+                        rendimiento="~10% anual",
                         valor_usd=12000.0,
                         fuentes=["https://www.ishares.com"],
+                        confianza={
+                            "producto": 95, "administrador": 90,
+                            "moneda": 80, "rendimiento": 60,
+                        },
                     ).model_dump()
                 ]
             },
@@ -92,7 +97,20 @@ async def test_client() -> None:
         sc = out.structured_content
         check(isinstance(sc, dict) and "cards" in sc, "structured_content tiene cards")
         check(sc.get("total_usd") == 12000.0, "total_usd calculado")
-        check(sc["cards"][0]["origen"] == "web", "card de origen web")
+        card0 = sc["cards"][0]
+        check(card0["origen"] == "web", "card de origen web")
+        # La confianza semántica viaja en la card (vista de lectura).
+        check(card0.get("confianza", {}).get("producto") == 95, "card.confianza.producto 95")
+        # Y se proyecta a las columnas editables (vista de edición).
+        campos = {c["key"]: c for c in card0["campos"]}
+        check(campos["name"].get("confianza") == 95, "campo name confianza 95 (producto)")
+        check(campos["manager"].get("confianza") == 90, "campo manager confianza 90 (administrador)")
+        check(campos["currency"].get("confianza") == 80, "campo currency confianza 80 (moneda)")
+        # 'rendimiento' aplica a ambos extremos del rango.
+        check(campos["return_min"].get("confianza") == 60, "campo return_min confianza 60")
+        check(campos["return_max"].get("confianza") == 60, "campo return_max confianza 60")
+        # Campos sin confianza declarada no la inventan.
+        check("confianza" not in campos["ticker_isin"], "campo sin dato web no trae confianza")
 
 
 async def main() -> None:

@@ -56,6 +56,14 @@ class ProductoWeb(BaseModel):
     descripcion: str | None = None
     valor_usd: float | None = None
     fuentes: list[str] = Field(default_factory=list)
+    confianza: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Confianza 0-100 por campo según tu búsqueda web: qué tan seguro estás "
+            "del valor. Claves: administrador, producto, serie, tipo, moneda, "
+            "rendimiento, comision, descripcion. Omite las que no buscaste."
+        ),
+    )
 
 
 class ItemBD(BaseModel):
@@ -159,6 +167,30 @@ def _pct_uno_texto(texto: str | None) -> str | None:
         return None
     m = _PCT_UNO.search(texto)
     return _pct_num(m.group(1)) if m else None
+
+
+# Confianza semántica (web) -> columnas editables del formulario. La confianza de
+# 'rendimiento' aplica a ambos extremos del rango y la de 'comision' al TER.
+_CONF_A_COLUMNAS: dict[str, tuple[str, ...]] = {
+    "producto": ("name",),
+    "administrador": ("manager",),
+    "moneda": ("currency",),
+    "serie": ("series",),
+    "rendimiento": ("return_min", "return_max"),
+    "comision": ("management_fee_ter",),
+}
+
+
+def _confianza_por_columna(confianza: dict[str, int] | None) -> dict[str, int]:
+    """Spread the LLM's semantic confidence onto the editable column keys."""
+    out: dict[str, int] = {}
+    for sem, cols in _CONF_A_COLUMNAS.items():
+        v = (confianza or {}).get(sem)
+        if v is None:
+            continue
+        for col in cols:
+            out[col] = v
+    return out
 
 
 def _serie_display(series: str | None) -> str | None:
@@ -458,13 +490,20 @@ async def construir_cards(
         cfee = _pct_uno_texto(w.comision)
         if cfee:
             prefill["management_fee_ter"] = cfee
+        campos = editar.campos_prefill(prefill)
+        conf_col = _confianza_por_columna(w.confianza)
+        for campo in campos:
+            c = conf_col.get(campo["key"])
+            if c is not None:
+                campo["confianza"] = c
         cards.append(
             {
                 "origen": "web",
                 "codigo": None,
                 "similitud": 0,
                 "ids": {"product": None, "series": None, "admin": None},
-                "campos": editar.campos_prefill(prefill),
+                "campos": campos,
+                "confianza": w.confianza or {},
                 "administrador": w.administrador,
                 "producto": w.producto,
                 "serie": w.serie,

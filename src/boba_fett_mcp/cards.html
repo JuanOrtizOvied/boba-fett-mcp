@@ -48,6 +48,9 @@
   .badge.web { background: var(--color-background-info, #D6E4F6); color: var(--color-text-info, #3266AD); }
   .badge.inm { background: var(--color-background-warning, #F7ECD6); color: var(--color-text-warning, #8A5A12); }
   .sim { font-weight: var(--font-weight-semibold, 600); }
+  .conf { font-size: 10px; font-weight: var(--font-weight-semibold, 600);
+    color: var(--color-text-info, #3266AD); background: var(--color-background-info, #D6E4F6);
+    border-radius: var(--border-radius-full, 999px); padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
   .desc { font-size: var(--font-text-xs-size, 12px); color: var(--color-text-secondary, #3D3D3A); }
   .extra { display: none; }
   body.full .extra { display: block; }
@@ -130,6 +133,13 @@
     return valor ? `<div class="row"><span>${esc(label)}</span><span>${esc(valor)}</span></div>` : "";
   }
 
+  // Igual que fila() pero admite un badge de confianza (HTML ya seguro) junto al label.
+  function filaC(label, valor, badge) {
+    return valor
+      ? `<div class="row"><span>${esc(label)}${badge || ""}</span><span>${esc(valor)}</span></div>`
+      : "";
+  }
+
   // Valor de un campo en forma legible (readonly): pct -> "x %", alloc -> líneas.
   function valorLegible(campo) {
     if (campo.value === "" || campo.value == null) return "";
@@ -144,26 +154,31 @@
     const badgeCls = c.origen === "bd" ? "bd" : esInmueble ? "inm" : "web";
     const badgeTxt = c.origen === "bd" ? "Base de datos"
       : esInmueble ? (editable ? "Inmueble" : "Inmueble nuevo") : "Web";
+    // Solo las cards web (dato del LLM) muestran confianza por campo.
+    const esWeb = c.origen === "web";
+    const conf = c.confianza || {};
+    const cb = (k) => (esWeb && conf[k] != null) ? ` <span class="conf">${conf[k]} %</span>` : "";
     const extras = (c.campos ?? [])
-      .map((campo) => fila(campo.label, valorLegible(campo)))
+      .map((campo) => filaC(campo.label, valorLegible(campo),
+        campo.confianza != null ? ` <span class="conf">${campo.confianza} %</span>` : ""))
       .join("");
     return `
       <article class="card">
         <span class="badge ${badgeCls}">${badgeTxt}</span>
         <div class="row"><span>Similitud BD</span><span class="sim">${c.similitud == null ? "—" : c.similitud + " %"}</span></div>
-        <div class="admin">${esc(c.administrador || (esInmueble ? "Inmueble" : "Administrador por confirmar"))}</div>
-        <div class="prod">${esc(c.producto)}${c.serie ? ` · Serie ${esc(c.serie)}` : ""}</div>
+        <div class="admin">${esc(c.administrador || (esInmueble ? "Inmueble" : "Administrador por confirmar"))}${cb("administrador")}</div>
+        <div class="prod">${esc(c.producto)}${c.serie ? ` · Serie ${esc(c.serie)}` : ""}${cb("producto")}</div>
         ${fila("Código", c.codigo)}
         ${esInmueble ? fila("País", c.pais) : fila("Custodio", c.custodio)}
-        ${fila("Tipo", c.tipo)}
-        ${fila("Moneda", c.moneda)}
-        ${fila("Rendimiento", c.rendimiento)}
+        ${filaC("Tipo", c.tipo, cb("tipo"))}
+        ${filaC("Moneda", c.moneda, cb("moneda"))}
+        ${filaC("Rendimiento", c.rendimiento, cb("rendimiento"))}
         ${esInmueble
           ? (c.alquiler_mensual_usd != null ? `<div class="row"><span>Alquiler/mes</span><span>${fmt(c.alquiler_mensual_usd)}</span></div>` : "")
-          : fila("Comisión", c.comision)}
+          : filaC("Comisión", c.comision, cb("comision"))}
         <div class="row"><span>Valor</span><span>${fmt(c.valor_usd)}</span></div>
         <div class="extra">
-          ${c.descripcion ? `<div class="desc">${esc(c.descripcion)}</div>` : ""}
+          ${c.descripcion ? `<div class="desc">${esc(c.descripcion)}${cb("descripcion")}</div>` : ""}
           ${extras}
         </div>
         ${(c.fuentes ?? []).length ? `<div class="src extra">${c.fuentes.map((u, j) =>
@@ -195,19 +210,20 @@
   }
   function inputCampo(campo) {
     const v = esc(campo.value);
+    const cf = campo.confianza != null ? ` <span class="conf">${campo.confianza} % conf.</span>` : "";
     const lbl = campo.kind === "pct" ? `${esc(campo.label)} (%)` : esc(campo.label);
     if (campo.kind === "alloc") {
       const filas = allocFilas(campo.value);
       const rows = (filas.length ? filas : [{ name: "", pct: "" }])
         .map((r) => allocRowHTML(campo.key, r)).join("");
-      return `<div class="f-lbl">${esc(campo.label)}</div>
+      return `<div class="f-lbl">${esc(campo.label)}${cf}</div>
         <div class="alloc" data-key="${esc(campo.key)}">
           <div class="alloc-rows">${rows}</div>
           <button type="button" class="alloc-add">+ agregar</button>
         </div>`;
     }
     const im = (campo.kind === "pct" || campo.kind === "num") ? ' inputmode="decimal"' : "";
-    return `<label class="f">${lbl}<input data-key="${esc(campo.key)}" value="${v}"${im}></label>`;
+    return `<label class="f">${lbl}${cf}<input data-key="${esc(campo.key)}" value="${v}"${im}></label>`;
   }
 
   function cardEdicion(c, i) {
