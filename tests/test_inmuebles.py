@@ -62,10 +62,15 @@ def test_prefill() -> None:
     # País reconocido no-Perú: el prefill usa el bucket, el underlying el país crudo.
     us = m._prefill_desde_item(ItemInmueble(nombre="Loft NY", cliente="Juan", pais="Estados Unidos"))
     check(us["geographic_focus"] == "EEUU | 100", "prefill geographic_focus = EEUU | 100")
-    check(us["underlying"] == "Propiedades Directas Estados Unidos | 100", "underlying con país crudo")
-    # País desconocido: geographic_focus queda vacío (el usuario lo elige).
+    # underlying binario: no-Perú -> Exterior.
+    check(us["underlying"] == "Propiedades Directas Exterior | 100", "underlying no-Perú -> Exterior")
+    # Perú -> underlying Perú.
+    pe = m._prefill_desde_item(ItemInmueble(nombre="Depa Lima", cliente="Juan", pais="Perú"))
+    check(pe["underlying"] == "Propiedades Directas Perú | 100", "underlying Perú -> Perú")
+    # País desconocido: geographic_focus vacío, pero underlying cuenta como Exterior.
     unk = m._prefill_desde_item(ItemInmueble(nombre="Casa Z", cliente="Juan", pais="Narnia"))
     check("geographic_focus" not in unk, "país desconocido -> sin geographic_focus en prefill")
+    check(unk["underlying"] == "Propiedades Directas Exterior | 100", "país desconocido -> underlying Exterior")
     check(unk["asset_class"] == "Inmobiliario Directo | 100", "asset_class igual se setea")
 
 

@@ -247,7 +247,10 @@ def _prefill_desde_item(it: ItemInmueble) -> dict[str, str]:
         geo = geo_focus_de_pais(pais)
         if geo:
             pre["geographic_focus"] = f"{geo} | 100"
-        pre["underlying"] = f"Propiedades Directas {pais} | 100"
+        # underlying del inmueble es binario: Perú vs Exterior (cualquier otro país,
+        # incluido uno no reconocido, cuenta como Exterior).
+        lugar = "Perú" if _norm_pais(pais) == "peru" else "Exterior"
+        pre["underlying"] = f"Propiedades Directas {lugar} | 100"
     return pre
 
 

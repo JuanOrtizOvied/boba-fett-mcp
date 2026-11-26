@@ -34,9 +34,11 @@ assets first, then inmuebles, then financial assets found in the DB.
   Emergentes ex-Perú, Latam ex-Perú, Perú. Single source of truth:
   `editar.GEO_FOCUS_PERMITIDOS` / `editar.ALLOC_ENUM`. The Excel brings the raw
   country, so the prefill maps país -> bucket (`geo_focus_de_pais`, `_PAIS_A_GEO`);
-  unknown country leaves geographic_focus EMPTY. asset_class ("Inmobiliario Directo")
-  and underlying ("Propiedades Directas <país>") keep the raw country — only
-  geographic_focus is whitelisted. (2026-11-25)
+  unknown country leaves geographic_focus EMPTY. asset_class is always
+  "Inmobiliario Directo". underlying for inmuebles is BINARY: "Propiedades Directas
+  Perú" when país is Perú, else "Propiedades Directas Exterior" (any other/unknown
+  country). Only geographic_focus is whitelisted/enforced; underlying stays free text
+  (financial products have many underlying values). (2026-11-25)
 - The dropdown GUIDES and ENFORCES: the UI renders a closed `<select>` for strict
   alloc fields (campo `estricto=true`, options from `data.opciones[key]`), and the
   server REJECTS any off-list value on save via `editar.validar_alloc_enum` (wired
