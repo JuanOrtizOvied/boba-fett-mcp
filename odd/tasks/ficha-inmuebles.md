@@ -30,6 +30,12 @@ assets first, then inmuebles, then financial assets found in the DB.
 - Inmueble card `valor_usd` = estimated_value_usd (full, matches Excel Total);
   ownership_pct shown as its own field. No ownership-adjustment of the total.
 - No web step for inmuebles (server never searches; inmuebles need no web gap).
+- geographic_focus is a strict whitelist (BD values): EEUU, Desarrollados ex-US,
+  Emergentes ex-Perú, Latam ex-Perú, Perú. The Excel brings the raw country, so the
+  prefill maps país -> bucket (`geo_focus_de_pais`, `_PAIS_A_GEO`); unknown country
+  leaves geographic_focus EMPTY (user picks from the dropdown, which always offers
+  the 5). asset_class ("Inmobiliario Directo") and underlying ("Propiedades Directas
+  <país>") keep the raw country — only geographic_focus is whitelisted. (2026-11-25)
 
 ## Field kinds (property_holding, `code` excluded, is_deleted/timestamps excluded)
 - text : client, name, manager, administrator, currency, investment_horizon, usage

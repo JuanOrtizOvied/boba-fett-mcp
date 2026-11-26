@@ -18,6 +18,7 @@ Flow:
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 import asyncpg
@@ -31,6 +32,64 @@ from boba_fett_mcp.repository import _parse_allocations
 UMBRAL = 0.40
 
 _CODE_RE = re.compile(r"^INM-\d+$", re.IGNORECASE)
+
+# geographic_focus solo admite estos 5 valores (whitelist de la BD). El Excel trae
+# el país crudo del inmueble; lo mapeamos al bucket correcto. Un país que no está
+# en el mapa deja geographic_focus VACÍO para que el usuario lo elija del
+# desplegable (que ofrece justamente estos valores), en vez de escribir uno inválido.
+GEO_FOCUS_PERMITIDOS = (
+    "EEUU", "Desarrollados ex-US", "Emergentes ex-Perú", "Latam ex-Perú", "Perú",
+)
+
+_PAIS_A_GEO = {
+    "peru": "Perú",
+    # EEUU
+    "eeuu": "EEUU", "ee uu": "EEUU", "estados unidos": "EEUU",
+    "estados unidos de america": "EEUU", "usa": "EEUU", "us": "EEUU",
+    "united states": "EEUU", "united states of america": "EEUU",
+    # Latam ex-Perú
+    "chile": "Latam ex-Perú", "colombia": "Latam ex-Perú", "mexico": "Latam ex-Perú",
+    "argentina": "Latam ex-Perú", "brasil": "Latam ex-Perú", "brazil": "Latam ex-Perú",
+    "uruguay": "Latam ex-Perú", "paraguay": "Latam ex-Perú", "bolivia": "Latam ex-Perú",
+    "ecuador": "Latam ex-Perú", "venezuela": "Latam ex-Perú", "panama": "Latam ex-Perú",
+    "costa rica": "Latam ex-Perú", "guatemala": "Latam ex-Perú", "honduras": "Latam ex-Perú",
+    "nicaragua": "Latam ex-Perú", "el salvador": "Latam ex-Perú",
+    "republica dominicana": "Latam ex-Perú",
+    # Desarrollados ex-US
+    "espana": "Desarrollados ex-US", "francia": "Desarrollados ex-US",
+    "france": "Desarrollados ex-US", "alemania": "Desarrollados ex-US",
+    "germany": "Desarrollados ex-US", "reino unido": "Desarrollados ex-US",
+    "uk": "Desarrollados ex-US", "inglaterra": "Desarrollados ex-US",
+    "italia": "Desarrollados ex-US", "portugal": "Desarrollados ex-US",
+    "canada": "Desarrollados ex-US", "japon": "Desarrollados ex-US",
+    "australia": "Desarrollados ex-US", "suiza": "Desarrollados ex-US",
+    "paises bajos": "Desarrollados ex-US", "holanda": "Desarrollados ex-US",
+    "irlanda": "Desarrollados ex-US", "belgica": "Desarrollados ex-US",
+    "suecia": "Desarrollados ex-US", "noruega": "Desarrollados ex-US",
+    "dinamarca": "Desarrollados ex-US", "austria": "Desarrollados ex-US",
+    "nueva zelanda": "Desarrollados ex-US", "singapur": "Desarrollados ex-US",
+    # Emergentes ex-Perú (emergentes fuera de Latam/Perú)
+    "china": "Emergentes ex-Perú", "india": "Emergentes ex-Perú",
+    "indonesia": "Emergentes ex-Perú", "turquia": "Emergentes ex-Perú",
+    "sudafrica": "Emergentes ex-Perú", "rusia": "Emergentes ex-Perú",
+    "tailandia": "Emergentes ex-Perú", "malasia": "Emergentes ex-Perú",
+    "filipinas": "Emergentes ex-Perú", "egipto": "Emergentes ex-Perú",
+    "vietnam": "Emergentes ex-Perú",
+}
+
+
+def _norm_pais(pais: str) -> str:
+    """Lowercase + strip accents/punctuation so country lookups are tolerant."""
+    s = unicodedata.normalize("NFKD", pais).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[.\-_,]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def geo_focus_de_pais(pais: str | None) -> str | None:
+    """Map a property's country to one of GEO_FOCUS_PERMITIDOS, or None if unknown."""
+    if not pais:
+        return None
+    return _PAIS_A_GEO.get(_norm_pais(pais))
 
 
 # --------------------------------------------------------------------- model
@@ -183,7 +242,11 @@ def _prefill_desde_item(it: ItemInmueble) -> dict[str, str]:
     if pais:
         # Same convention as existing property_holding rows (editor shows "name | pct").
         pre["asset_class"] = "Inmobiliario Directo | 100"
-        pre["geographic_focus"] = f"{pais} | 100"
+        # geographic_focus está restringido a la whitelist de la BD: mapeamos el país
+        # al bucket; si no lo reconocemos, lo dejamos vacío (el usuario lo elige).
+        geo = geo_focus_de_pais(pais)
+        if geo:
+            pre["geographic_focus"] = f"{geo} | 100"
         pre["underlying"] = f"Propiedades Directas {pais} | 100"
     return pre
 
@@ -396,4 +459,9 @@ async def opciones_alloc() -> dict[str, list[str]]:
                 f"ORDER BY name"
             )
             out[col] = [r["name"] for r in rows]
+    # geographic_focus está restringido a la whitelist: garantiza que el desplegable
+    # ofrezca siempre los 5 valores, aunque la BD aún no tenga alguno en uso.
+    out["geographic_focus"] = sorted(
+        set(out.get("geographic_focus", [])) | set(GEO_FOCUS_PERMITIDOS)
+    )
     return out

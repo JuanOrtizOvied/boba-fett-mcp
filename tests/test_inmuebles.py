@@ -43,9 +43,30 @@ def test_prefill() -> None:
     check(pre["client"] == "Juan", "client")
     check(pre["ownership_pct"] == "50", f"ownership_pct 0.5 -> '50' ({pre['ownership_pct']})")
     check(pre["asset_class"] == "Inmobiliario Directo | 100", "asset_class derivado")
-    check(pre["geographic_focus"] == "Perú | 100", "geographic_focus = país")
+    check(pre["geographic_focus"] == "Perú | 100", "geographic_focus = Perú (bucket)")
     check(pre["underlying"] == "Propiedades Directas Perú | 100", "underlying derivado")
     check(pre["currency"] == "dólares", "currency por defecto")
+
+    # geographic_focus se mapea a la whitelist, no al país crudo.
+    check(m.geo_focus_de_pais("Estados Unidos") == "EEUU", "Estados Unidos -> EEUU")
+    check(m.geo_focus_de_pais("ee.uu.") == "EEUU", "ee.uu. -> EEUU")
+    check(m.geo_focus_de_pais("Chile") == "Latam ex-Perú", "Chile -> Latam ex-Perú")
+    check(m.geo_focus_de_pais("España") == "Desarrollados ex-US", "España -> Desarrollados ex-US")
+    check(m.geo_focus_de_pais("China") == "Emergentes ex-Perú", "China -> Emergentes ex-Perú")
+    check(m.geo_focus_de_pais("Narnia") is None, "país desconocido -> None")
+    # Todos los buckets producidos están en la whitelist.
+    check(
+        all(g in m.GEO_FOCUS_PERMITIDOS for g in m._PAIS_A_GEO.values()),
+        "todos los buckets del mapa están permitidos",
+    )
+    # País reconocido no-Perú: el prefill usa el bucket, el underlying el país crudo.
+    us = m._prefill_desde_item(ItemInmueble(nombre="Loft NY", cliente="Juan", pais="Estados Unidos"))
+    check(us["geographic_focus"] == "EEUU | 100", "prefill geographic_focus = EEUU | 100")
+    check(us["underlying"] == "Propiedades Directas Estados Unidos | 100", "underlying con país crudo")
+    # País desconocido: geographic_focus queda vacío (el usuario lo elige).
+    unk = m._prefill_desde_item(ItemInmueble(nombre="Casa Z", cliente="Juan", pais="Narnia"))
+    check("geographic_focus" not in unk, "país desconocido -> sin geographic_focus en prefill")
+    check(unk["asset_class"] == "Inmobiliario Directo | 100", "asset_class igual se setea")
 
 
 def test_coerce() -> None:
