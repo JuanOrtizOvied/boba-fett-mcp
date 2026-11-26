@@ -23,6 +23,10 @@
     padding: 6px 10px; cursor: pointer; min-height: 32px;
   }
   .chip[aria-pressed="true"] { background: var(--color-background-inverse, #141413); color: var(--color-text-inverse, #fff); }
+  .combo { font: inherit; font-size: var(--font-text-xs-size, 12px); color: inherit;
+    background: transparent; cursor: pointer; min-height: 32px; padding: 6px 10px;
+    border: var(--border-width-regular, 0.5px) solid var(--color-border-primary, #1F1E1D66);
+    border-radius: var(--border-radius-full, 999px); }
 
   /* secciones apiladas; cada una con su fila de cards */
   #cards { display: flex; flex-direction: column; gap: 14px; }
@@ -117,10 +121,26 @@
   const GRUPOS = { product: "Producto", series: "Serie", admin: "Custodio",
     inmueble: "Inmueble", clasificacion: "Clasificación", rendimiento: "Rendimiento" };
 
+  // Categorías de las cards: definen los chips de filtro Y el orden de las secciones.
+  // [clave, etiqueta del chip, título de la sección]. Orden fijo pedido por negocio:
+  // financieros nuevos -> financieros con código (BD) -> inmuebles nuevos -> inmuebles con código (BD).
+  const CATS = [
+    ["fin-nuevos", "Financieros nuevos", "Financieros nuevos (sin código, buscados en la web)"],
+    ["fin-bd", "Financieros en BD", "Financieros con código (encontrados en la base de datos)"],
+    ["inm-nuevos", "Inmuebles nuevos", "Inmuebles nuevos (sin código)"],
+    ["inm-bd", "Inmuebles en BD", "Inmuebles con código (encontrados en la base de datos)"],
+  ];
+  // Un inmueble "con código" = encontrado en la BD (tiene holding id); si no, es nuevo.
+  const categoria = (c) =>
+    c.origen === "web" ? "fin-nuevos"
+    : c.origen === "bd" ? "fin-bd"
+    : c.origen === "inmueble" ? ((c.ids && c.ids.holding) ? "inm-bd" : "inm-nuevos")
+    : "otros";
+
   // Debajo de este % de similitud, el match con la BD se marca como dudoso (revisar).
   const UMBRAL_ALERTA = 95;
 
-  let data = null, filtro = "Todos";
+  let data = null, filtro = "Todos", filtroAdmin = "Todos";
   const editando = new Set();   // índices de cards en modo edición
 
   const app = new App({ name: "Fichas Sabbi", version: "1.0.0" },
@@ -302,32 +322,38 @@
       ).join("");
     }
 
-    const admins = ["Todos", ...new Set(cards.map((c) => c.administrador || "Sin administrador"))];
-    $("filtros").innerHTML = admins.map((a) =>
-      `<button class="chip" aria-pressed="${a === filtro}" data-a="${esc(a)}">${esc(a)}</button>`).join("");
+    // Filtros por categoría: "Todos" + solo las categorías presentes, en el orden fijo.
+    const todas = cards.map((c, i) => ({ c, i }));
+    const presentes = new Set(todas.map(({ c }) => categoria(c)));
+    if (filtro !== "Todos" && !presentes.has(filtro)) filtro = "Todos";
+    // Chips por categoría + combobox por administradora (se combinan con AND).
+    const admins = ["Todos", ...new Set(todas.map(({ c }) => c.administrador || "Sin administrador"))];
+    if (filtroAdmin !== "Todos" && !admins.includes(filtroAdmin)) filtroAdmin = "Todos";
+    const chips = [["Todos", "Todos"], ...CATS.filter(([k]) => presentes.has(k)).map(([k, l]) => [k, l])];
+    const combo = `<select class="combo" id="fadmin" aria-label="Administradora">${
+      admins.map((a) =>
+        `<option value="${esc(a)}"${a === filtroAdmin ? " selected" : ""}>${a === "Todos" ? "Todas las administradoras" : esc(a)}</option>`
+      ).join("")}</select>`;
+    $("filtros").innerHTML = chips.map(([k, l]) =>
+      `<button class="chip" aria-pressed="${k === filtro}" data-a="${esc(k)}">${esc(l)}</button>`).join("") + combo;
     $("filtros").querySelectorAll(".chip").forEach((b) => b.onclick = () => { filtro = b.dataset.a; render(); });
+    const fa = $("fadmin");
+    if (fa) fa.onchange = () => { filtroAdmin = fa.value; render(); };
 
-    const items = cards
-      .map((c, i) => ({ c, i }))
-      .filter(({ c }) => filtro === "Todos" || (c.administrador || "Sin administrador") === filtro);
-    if (!items.length) {
-      $("cards").innerHTML = `<div class="empty">No hay productos para este filtro.</div>`;
-      return;
-    }
-    // Orden: 1) nuevos financieros (web), 2) inmuebles, 3) financieros de la BD.
-    const nuevos = items.filter(({ c }) => c.origen === "web");
-    const inm = items.filter(({ c }) => c.origen === "inmueble");
-    const bd = items.filter(({ c }) => c.origen === "bd");
     const seccion = (titulo, grupo) => {
       if (!grupo.length) return "";
       const cs = grupo.map(({ c, i }) =>
         editando.has(i) ? cardEdicion(c, i) : cardLectura(c, i)).join("");
       return `<section><div class="sec-title">${esc(titulo)}</div><div class="cards-row">${cs}</div></section>`;
     };
-    $("cards").innerHTML =
-      seccion("Nuevos (no están en la BD)", nuevos) +
-      seccion("Inmuebles", inm) +
-      seccion("En la base de datos", bd);
+    // Secciones en el orden fijo de CATS; se aplican AMBOS filtros (categoría + administradora).
+    const coincide = (c) =>
+      filtroAdmin === "Todos" || (c.administrador || "Sin administrador") === filtroAdmin;
+    const html = CATS
+      .filter(([k]) => filtro === "Todos" || filtro === k)
+      .map(([k, , titulo]) => seccion(titulo, todas.filter(({ c }) => categoria(c) === k && coincide(c))))
+      .join("");
+    $("cards").innerHTML = html || `<div class="empty">No hay productos para este filtro.</div>`;
 
     $("cards").querySelectorAll(".src a").forEach((a) => a.onclick = () => app.openLink({ url: a.dataset.u }));
     $("cards").querySelectorAll("button[data-act]").forEach((b) => {
