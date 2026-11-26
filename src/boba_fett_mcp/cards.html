@@ -48,6 +48,13 @@
   .badge.web { background: var(--color-background-info, #D6E4F6); color: var(--color-text-info, #3266AD); }
   .badge.inm { background: var(--color-background-warning, #F7ECD6); color: var(--color-text-warning, #8A5A12); }
   .sim { font-weight: var(--font-weight-semibold, 600); }
+  /* Match dudoso: el nombre de la ficha no coincide casi-exacto con la BD (<95%). */
+  .card.alerta { border-color: var(--color-border-danger, #C8372D);
+    box-shadow: inset 3px 0 0 var(--color-border-danger, #C8372D);
+    background: var(--color-background-danger, #FBEBE9); }
+  .sim-alerta { color: var(--color-text-danger, #C8372D); font-weight: var(--font-weight-semibold, 600); }
+  .alerta-msg { font-size: 11px; font-weight: var(--font-weight-semibold, 600);
+    color: var(--color-text-danger, #C8372D); display: flex; gap: 4px; align-items: flex-start; }
   .conf { font-size: 10px; font-weight: var(--font-weight-semibold, 600);
     color: var(--color-text-info, #3266AD); background: var(--color-background-info, #D6E4F6);
     border-radius: var(--border-radius-full, 999px); padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
@@ -110,6 +117,9 @@
   const GRUPOS = { product: "Producto", series: "Serie", admin: "Custodio",
     inmueble: "Inmueble", clasificacion: "Clasificación", rendimiento: "Rendimiento" };
 
+  // Debajo de este % de similitud, el match con la BD se marca como dudoso (revisar).
+  const UMBRAL_ALERTA = 95;
+
   let data = null, filtro = "Todos";
   const editando = new Set();   // índices de cards en modo edición
 
@@ -151,6 +161,8 @@
   function cardLectura(c, i) {
     const esInmueble = c.origen === "inmueble";
     const editable = !!(c.ids && (c.ids.product || c.ids.holding));
+    // Alerta: card ya matcheada con la BD pero cuyo nombre no coincide casi-exacto.
+    const alerta = editable && c.similitud != null && c.similitud < UMBRAL_ALERTA;
     const badgeCls = c.origen === "bd" ? "bd" : esInmueble ? "inm" : "web";
     const badgeTxt = c.origen === "bd" ? "Base de datos"
       : esInmueble ? (editable ? "Inmueble" : "Inmueble nuevo") : "Web";
@@ -163,9 +175,10 @@
         campo.confianza != null ? ` <span class="conf">${campo.confianza} %</span>` : ""))
       .join("");
     return `
-      <article class="card">
+      <article class="card${alerta ? " alerta" : ""}">
         <span class="badge ${badgeCls}">${badgeTxt}</span>
-        <div class="row"><span>Similitud BD</span><span class="sim">${c.similitud == null ? "—" : c.similitud + " %"}</span></div>
+        <div class="row"><span>Similitud BD</span><span class="sim${alerta ? " sim-alerta" : ""}">${c.similitud == null ? "—" : c.similitud + " %"}</span></div>
+        ${alerta ? `<div class="alerta-msg">⚠ El nombre no coincide exacto con la BD — revisá que sea el producto correcto.</div>` : ""}
         <div class="admin">${esc(c.administrador || (esInmueble ? "Inmueble" : "Administrador por confirmar"))}${cb("administrador")}</div>
         <div class="prod">${esc(c.producto)}${c.serie ? ` · Serie ${esc(c.serie)}` : ""}${cb("producto")}</div>
         ${fila("Código", c.codigo)}
