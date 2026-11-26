@@ -69,6 +69,7 @@
     color: var(--color-text-info, #3266AD); border-color: var(--color-text-info, #3266AD);
     font-weight: var(--font-weight-semibold, 600); }
   .btn-web.full { width: 100%; }
+  .web-hint { font-size: 11px; color: var(--color-text-tertiary, #73726C); }
   .conf { font-size: 10px; font-weight: var(--font-weight-semibold, 600);
     color: var(--color-text-info, #3266AD); background: var(--color-background-info, #D6E4F6);
     border-radius: var(--border-radius-full, 999px); padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
@@ -229,7 +230,8 @@
         <div class="row"><span>Similitud BD</span><span class="sim${alerta ? " sim-alerta" : ""}">${c.similitud == null ? "—" : c.similitud + " %"}</span></div>
         ${alerta ? `<div class="alerta-msg">⚠ El nombre de la ficha no coincide exacto con la BD — revisá que sea el producto correcto.</div>` : ""}
         ${diffBlock}
-        ${webArriba ? `<button class="btn-web full" data-act="web" data-i="${i}">🔎 Buscar el producto correcto en la web</button>` : ""}
+        ${webArriba ? `<button class="btn-web full" data-act="web" data-i="${i}">🔎 Buscar el producto correcto en la web</button>
+        <div class="web-hint">Se buscará por el nombre de la ficha: «${esc(c.nombre_ficha || c.producto)}»</div>` : ""}
         <div class="admin">${esc(c.administrador || (esInmueble ? "Inmueble" : "Administrador por confirmar"))}${cb("administrador")}</div>
         <div class="prod">${esc(c.producto)}${c.serie ? ` · Serie ${esc(c.serie)}` : ""}${cb("producto")}</div>
         ${fila("Código", c.codigo)}
@@ -473,17 +475,23 @@
 
   async function buscarWeb(i) {
     const c = data.cards[i];
-    const ref = [c.producto, c.administrador ? `(${c.administrador})` : "", c.codigo ? `[${c.codigo}]` : ""]
-      .filter(Boolean).join(" ");
-    await app.sendMessage({
-      role: "user",
-      content: [{
-        type: "text",
-        text: `Busca en la web datos actualizados de este producto de inversión: ${ref}. `
-          + `Quiero rendimiento anual, comisión/TER, custodio, moneda y una descripción breve, `
-          + `citando fuentes. Si corresponde, vuelve a llamar mostrar_fichas con el dato corregido.`,
-      }],
-    });
+    const editable = !!(c.ids && (c.ids.product || c.ids.holding));
+    const alerta = editable && c.similitud != null && c.similitud < UMBRAL_ALERTA;
+    // En un match dudoso el nombre de la BD es el producto EQUIVOCADO: hay que buscar
+    // por el nombre EXACTO de la ficha (el del Excel que se subió), no por el de la BD.
+    const porFicha = alerta && !!c.nombre_ficha;
+    const texto = porFicha
+      ? `Busca en la web el producto de inversión que figura en la ficha patrimonial con este `
+        + `nombre EXACTO: «${c.nombre_ficha}». La coincidencia actual en la base de datos `
+        + `(«${c.producto}») tiene baja similitud (${c.similitud} %), así que NO la uses: `
+        + `identifica el producto por el nombre de la ficha. Quiero administrador, tipo, moneda, `
+        + `serie/clase, comisión/TER, rendimiento anual, clase de activo, geografía y subyacente, `
+        + `con su confianza por campo, citando fuentes. Luego vuelve a llamar mostrar_fichas.`
+      : `Busca en la web datos actualizados de este producto de inversión: `
+        + `${[c.producto, c.administrador ? `(${c.administrador})` : "", c.codigo ? `[${c.codigo}]` : ""].filter(Boolean).join(" ")}. `
+        + `Quiero rendimiento anual, comisión/TER, custodio, moneda y una descripción breve, `
+        + `citando fuentes. Si corresponde, vuelve a llamar mostrar_fichas con el dato corregido.`;
+    await app.sendMessage({ role: "user", content: [{ type: "text", text: texto }] });
   }
 
   // Abrir en el panel grande (fullscreen) automáticamente si el host lo permite.
