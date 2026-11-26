@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -24,8 +25,14 @@ from boba_fett_mcp.ficha import ItemBD, ItemFicha, ProductoWeb
 from boba_fett_mcp.inmuebles import ItemInmueble
 from boba_fett_mcp.models import BuscarResultado, ProductDetail, ProductSummary
 
-UI_URI = "ui://fichas/cards.html"
 _UI_PATH = Path(__file__).parent / "cards.html"
+# La URI del recurso UI se versiona con un hash del contenido de cards.html. El
+# cliente MCP (claude.ai) cachea la App por su URI; si la URI no cambia, sigue
+# mostrando el HTML viejo aunque el server sirva el nuevo. Con el hash, cada cambio
+# de cards.html produce una URI nueva y el cliente vuelve a pedir el recurso. Se
+# calcula al importar: reiniciar el server tras editar la UI basta para invalidar.
+_UI_VER = hashlib.sha1(_UI_PATH.read_bytes()).hexdigest()[:8]
+UI_URI = f"ui://fichas/cards.{_UI_VER}.html"
 
 _INSTRUCCIONES = """\
 Catálogo de productos de inversión organizados por ADMINISTRADOR -> PRODUCTO -> SERIE.
