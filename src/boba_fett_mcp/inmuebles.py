@@ -210,14 +210,17 @@ def _descripcion(row: Any) -> str | None:
 def _campo_dict_inmueble(
     key: str, label: str, grupo: str, col: str, kind: str, value: str
 ) -> dict:
-    """Descriptor for one inmueble field. Closed alloc columns (geographic_focus,
-    underlying) carry `estricto=true` + their `opciones` so the UI shows a <select>."""
+    """Descriptor for one inmueble field. Closed-list columns — alloc (geographic_focus,
+    underlying) or text (currency, investment_horizon via editar.TEXT_ENUM) — carry
+    `estricto=true` + their `opciones` so the UI shows a <select>."""
     d = {
         "key": key, "label": label, "kind": kind, "table": grupo,
-        "value": value, "estricto": col in _ALLOC_ENUM,
+        "value": value, "estricto": col in _ALLOC_ENUM or col in editar.TEXT_ENUM,
     }
     if col in _ALLOC_ENUM:
         d["opciones"] = list(_ALLOC_ENUM[col])
+    elif col in editar.TEXT_ENUM:
+        d["opciones"] = list(editar.TEXT_ENUM[col])
     return d
 
 
@@ -389,7 +392,12 @@ def _coerce_cambios(cambios: dict[str, Any]) -> tuple[dict[str, Any], list[str]]
         except editar.CoercionError as exc:
             errores.append(f"{key}: {exc}")
             continue
-        enum_err = editar.validar_alloc_enum(col, v, _ALLOC_ENUM) if kind == "alloc" else None
+        if kind == "alloc":
+            enum_err = editar.validar_alloc_enum(col, v, _ALLOC_ENUM)
+        elif kind == "text":
+            v, enum_err = editar.validar_text_enum(col, v)
+        else:
+            enum_err = None
         if enum_err:
             errores.append(f"{key}: {enum_err}")
             continue

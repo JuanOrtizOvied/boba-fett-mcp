@@ -19,6 +19,7 @@ import sys
 from fastmcp import Client
 
 from boba_fett_mcp import database as db
+from boba_fett_mcp import editar as editar_mod
 from boba_fett_mcp import inmuebles as m
 from boba_fett_mcp.inmuebles import ItemInmueble
 from boba_fett_mcp.server import mcp
@@ -98,6 +99,25 @@ def test_coerce() -> None:
     # asset_class NO es whitelist: texto libre pasa.
     _, ac_err = m._coerce_cambios({"asset_class": "Inmobiliario Directo | 100"})
     check(not ac_err, "asset_class libre pasa")
+
+    # moneda y horizonte: listas cerradas (texto), con canonicalización.
+    cur_cols, cur_err = m._coerce_cambios({"currency": "Dólares"})
+    check(not cur_err and cur_cols["currency"] == "dólares", "currency 'Dólares' -> 'dólares'")
+    _, cur_bad = m._coerce_cambios({"currency": "euros"})
+    check(any("currency" in e for e in cur_bad), "currency fuera de lista -> error")
+    h_cols, h_err = m._coerce_cambios({"investment_horizon": "corto plazo"})
+    check(not h_err and h_cols["investment_horizon"] == "Corto plazo",
+          "horizonte 'corto plazo' -> 'Corto plazo'")
+    _, h_bad = m._coerce_cambios({"investment_horizon": "eterno"})
+    check(any("investment_horizon" in e for e in h_bad), "horizonte fuera de lista -> error")
+    check(campos_text := {c["key"]: c for c in m.campos_prefill_inmueble({})},
+          "campos_prefill_inmueble no vacío")
+    check(campos_text["currency"]["estricto"] is True and
+          campos_text["currency"]["opciones"] == list(editar_mod.MONEDA_PERMITIDAS),
+          "currency estricto + opciones = moneda")
+    check(campos_text["investment_horizon"]["estricto"] is True and
+          campos_text["investment_horizon"]["opciones"] == list(editar_mod.HORIZONTE_PERMITIDOS),
+          "investment_horizon estricto + opciones = horizonte")
 
     # underlying en inmuebles TAMBIÉN es cerrado: Perú o Exterior.
     _, u_ok = m._coerce_cambios({"underlying": "Propiedades Directas Exterior | 100"})

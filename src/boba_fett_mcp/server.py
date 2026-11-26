@@ -69,7 +69,9 @@ FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario) — en este orden:
    `fuentes`. Además, en cada producto web incluye `confianza`: un mapa 0-100 por campo (claves:
    administrador, producto, serie, tipo, moneda, rendimiento, comision, descripcion, clase_activo,
    foco_geografico, subyacente) que indique qué tan seguro estás del dato según las fuentes; omite
-   las claves que no hayas podido verificar. Los INMUEBLES NO requieren búsqueda web ni confianza.
+   las claves que no hayas podido verificar. `moneda` es lista cerrada: usa SOLO "dólares" o
+   "soles". El horizonte es lista cerrada: "Corto plazo", "Mediano plazo" o "Largo plazo".
+   Los INMUEBLES NO requieren búsqueda web ni confianza.
 4. PASO FINAL OBLIGATORIO: llama a `mostrar_fichas` UNA sola vez con:
    - `productos_bd`: los financieros encontrados en BD. En cada uno pasa `similitud` =
      round(score*100) del resultado de buscar_productos_ficha (100 si el score fue "por_codigo")

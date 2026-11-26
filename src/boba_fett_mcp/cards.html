@@ -306,6 +306,13 @@
           <button type="button" class="alloc-add">+ agregar</button>
         </div>`;
     }
+    // Campo de texto con lista cerrada (moneda, horizonte): <select> en vez de input.
+    if (campo.estricto && (campo.opciones || []).length) {
+      const vacia = campo.value ? "" : `<option value="" selected>— elegir —</option>`;
+      const opts = campo.opciones.map((o) =>
+        `<option value="${esc(o)}"${o === campo.value ? " selected" : ""}>${esc(o)}</option>`).join("");
+      return `<label class="f">${lbl}${cf}<select data-key="${esc(campo.key)}">${vacia}${opts}</select></label>`;
+    }
     const im = (campo.kind === "pct" || campo.kind === "num") ? ' inputmode="decimal"' : "";
     return `<label class="f">${lbl}${cf}<input data-key="${esc(campo.key)}" value="${v}"${im}></label>`;
   }
@@ -418,7 +425,7 @@
     };
     // Campos simples (input de texto/número). Los contenedores alloc también tienen
     // data-key pero no .value útil: se saltean y se arman aparte.
-    form.querySelectorAll("input[data-key], textarea[data-key]").forEach((el) => {
+    form.querySelectorAll("input[data-key], textarea[data-key], select[data-key]").forEach((el) => {
       if (!allocKeys.has(el.dataset.key)) aplicar(el.dataset.key, el.value);
     });
     // Campos alloc: filas (nombre | pct) -> texto.

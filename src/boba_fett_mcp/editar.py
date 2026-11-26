@@ -86,6 +86,16 @@ GEO_FOCUS_PERMITIDOS: tuple[str, ...] = (
 )
 ALLOC_ENUM: dict[str, tuple[str, ...]] = {"geographic_focus": GEO_FOCUS_PERMITIDOS}
 
+# Closed-list TEXT columns (not jsonb): the UI shows a <select>, the server rejects
+# and canonicalizes off-list values. Values are the exact BD strings (único origen).
+MONEDA_PERMITIDAS: tuple[str, ...] = ("dólares", "soles")
+HORIZONTE_PERMITIDOS: tuple[str, ...] = ("Corto plazo", "Mediano plazo", "Largo plazo")
+TEXT_ENUM: dict[str, tuple[str, ...]] = {
+    "currency": MONEDA_PERMITIDAS,
+    "billing_currency": MONEDA_PERMITIDAS,
+    "investment_horizon": HORIZONTE_PERMITIDOS,
+}
+
 
 # --------------------------------------------------------------- alloc helpers
 
@@ -218,15 +228,46 @@ def validar_alloc_enum(
     return None
 
 
+def _norm_enum(s: str) -> str:
+    """Accent/case-insensitive key for matching a text value to a closed list."""
+    base = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", base).strip().lower()
+
+
+def validar_text_enum(
+    column: str, value: Any, enum: dict[str, tuple[str, ...]] | None = None
+) -> tuple[Any, str | None]:
+    """For a closed-list TEXT column, map `value` to its canonical allowed form.
+
+    `value` is the coerced text (str | None). Returns (canonical_value, error). An
+    empty/None value passes (optional field). A recognized value (accent/case
+    insensitive) is normalized to the exact BD string; anything else returns an error
+    and the original value. A column absent from the map passes unchanged.
+    """
+    permitido = (enum if enum is not None else TEXT_ENUM).get(column)
+    if not permitido or value is None or value == "":
+        return value, None
+    objetivo = _norm_enum(str(value))
+    for opt in permitido:
+        if _norm_enum(opt) == objetivo:
+            return opt, None
+    return value, (
+        f"valor no permitido: {value}. Opciones válidas: {', '.join(permitido)}"
+    )
+
+
 def _campo_dict(c: Campo, value: str) -> dict:
-    """Descriptor for one editable field. Strict alloc columns (in ALLOC_ENUM) carry
-    `estricto=true` + their closed `opciones`, so the UI renders a <select>."""
+    """Descriptor for one editable field. Closed-list columns (alloc in ALLOC_ENUM or
+    text in TEXT_ENUM) carry `estricto=true` + their `opciones`, so the UI renders a
+    <select>."""
     d = {
         "key": c.key, "label": c.label, "kind": c.kind, "table": c.table,
-        "value": value, "estricto": c.column in ALLOC_ENUM,
+        "value": value, "estricto": c.column in ALLOC_ENUM or c.column in TEXT_ENUM,
     }
     if c.column in ALLOC_ENUM:
         d["opciones"] = list(ALLOC_ENUM[c.column])
+    elif c.column in TEXT_ENUM:
+        d["opciones"] = list(TEXT_ENUM[c.column])
     return d
 
 
@@ -288,7 +329,12 @@ async def actualizar_producto(
         except CoercionError as exc:
             errores.append(f"{campo.label}: {exc}")
             continue
-        enum_err = validar_alloc_enum(campo.column, v) if campo.kind == "alloc" else None
+        if campo.kind == "alloc":
+            enum_err = validar_alloc_enum(campo.column, v)
+        elif campo.kind == "text":
+            v, enum_err = validar_text_enum(campo.column, v)
+        else:
+            enum_err = None
         if enum_err:
             errores.append(f"{campo.label}: {enum_err}")
             continue
@@ -373,7 +419,12 @@ async def crear_producto(cambios: dict[str, Any], valor_usd: float | None = None
         except CoercionError as exc:
             errores.append(f"{campo.label}: {exc}")
             continue
-        enum_err = validar_alloc_enum(campo.column, v) if campo.kind == "alloc" else None
+        if campo.kind == "alloc":
+            enum_err = validar_alloc_enum(campo.column, v)
+        elif campo.kind == "text":
+            v, enum_err = validar_text_enum(campo.column, v)
+        else:
+            enum_err = None
         if enum_err:
             errores.append(f"{campo.label}: {enum_err}")
             continue
