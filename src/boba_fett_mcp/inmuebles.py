@@ -45,6 +45,12 @@ GEO_FOCUS_PERMITIDOS = editar.GEO_FOCUS_PERMITIDOS
 UNDERLYING_INMUEBLE_PERMITIDOS = (
     "Propiedades Directas Perú", "Propiedades Directas Exterior",
 )
+
+# Gestor y administrador de un inmueble: binario Perú vs Exterior, mismo valor en
+# ambos campos. Texto EXACTO que ya usa property_holding (sin tilde, minúsculas tal
+# cual la BD) para que los inmuebles nuevos agrupen con los existentes.
+_GESTOR_PERU = "Inversiones directas en propiedades empresas Peru"
+_GESTOR_EXTERIOR = "Inversiones directas en propiedades fuera de peru"
 _ALLOC_ENUM: dict[str, tuple[str, ...]] = {
     "geographic_focus": GEO_FOCUS_PERMITIDOS,
     "underlying": UNDERLYING_INMUEBLE_PERMITIDOS,
@@ -251,6 +257,7 @@ def _prefill_desde_item(it: ItemInmueble) -> dict[str, str]:
     pre["investment_horizon"] = "Largo plazo"
     pais = (it.pais or "").strip()
     if pais:
+        es_peru = _norm_pais(pais) == "peru"
         # Same convention as existing property_holding rows (editor shows "name | pct").
         pre["asset_class"] = "Inmobiliario Directo | 100"
         # geographic_focus está restringido a la whitelist de la BD: mapeamos el país
@@ -260,8 +267,11 @@ def _prefill_desde_item(it: ItemInmueble) -> dict[str, str]:
             pre["geographic_focus"] = f"{geo} | 100"
         # underlying del inmueble es binario: Perú vs Exterior (cualquier otro país,
         # incluido uno no reconocido, cuenta como Exterior).
-        lugar = "Perú" if _norm_pais(pais) == "peru" else "Exterior"
-        pre["underlying"] = f"Propiedades Directas {lugar} | 100"
+        pre["underlying"] = f"Propiedades Directas {'Perú' if es_peru else 'Exterior'} | 100"
+        # Gestor y administrador: mismo valor, binario Perú vs Exterior.
+        gestor = _GESTOR_PERU if es_peru else _GESTOR_EXTERIOR
+        pre["manager"] = gestor
+        pre["administrator"] = gestor
     return pre
 
 

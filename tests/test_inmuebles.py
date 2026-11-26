@@ -67,6 +67,11 @@ def test_prefill() -> None:
     # Perú -> underlying Perú.
     pe = m._prefill_desde_item(ItemInmueble(nombre="Depa Lima", cliente="Juan", pais="Perú"))
     check(pe["underlying"] == "Propiedades Directas Perú | 100", "underlying Perú -> Perú")
+    # Gestor y administrador: binario Perú vs Exterior, mismo valor (texto exacto de BD).
+    check(pe["manager"] == m._GESTOR_PERU and pe["administrator"] == m._GESTOR_PERU,
+          "Perú -> gestor/administrador empresas Peru")
+    check(us["manager"] == m._GESTOR_EXTERIOR and us["administrator"] == m._GESTOR_EXTERIOR,
+          "no-Perú -> gestor/administrador fuera de peru")
     # País desconocido: geographic_focus vacío, pero underlying cuenta como Exterior.
     unk = m._prefill_desde_item(ItemInmueble(nombre="Casa Z", cliente="Juan", pais="Narnia"))
     check("geographic_focus" not in unk, "país desconocido -> sin geographic_focus en prefill")

@@ -51,6 +51,11 @@ assets first, then inmuebles, then financial assets found in the DB.
     underlying) passed to validar_alloc_enum. Existing property_holding rows already
     use only these 2 values. UI enforcement isn't trusted; server validation is the
     real guarantee. (2026-11-25)
+- gestor (manager) and administrador (administrator) prefill: binary by país, SAME
+  value in both fields. Perú -> "Inversiones directas en propiedades empresas Peru";
+  else -> "Inversiones directas en propiedades fuera de peru". Exact text reused from
+  existing property_holding rows (no accent / BD casing) so new inmuebles group with
+  them; free text, not whitelisted/enforced. (2026-11-25)
 
 ## Field kinds (property_holding, `code` excluded, is_deleted/timestamps excluded)
 - text : client, name, manager, administrator, currency, investment_horizon, usage
