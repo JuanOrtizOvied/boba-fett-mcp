@@ -286,6 +286,7 @@ def _card_desde_row(row: Any, it: ItemInmueble, similitud: int) -> dict:
         "origen": "inmueble",
         "codigo": row["code"],
         "similitud": similitud,
+        "nombre_ficha": it.nombre,
         "ids": {"holding": row["id"]},
         "campos": campos_de_inmueble(row),
         "administrador": row["manager"],

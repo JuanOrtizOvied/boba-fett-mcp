@@ -63,14 +63,18 @@ FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario) — en este orden:
 2. Llama a `buscar_productos_ficha` UNA sola vez con TODAS las filas financieras.
 3. Para cada resultado financiero con requiere_web=true, usa TU búsqueda web (este servidor
    NO busca en la web) para obtener administrador, tipo, moneda, serie/clase, comisión,
-   rendimiento y una descripción breve. CITA las fuentes en `fuentes`. Además, en cada
-   producto web incluye `confianza`: un mapa 0-100 por campo (administrador, producto, serie,
-   tipo, moneda, rendimiento, comision, descripcion) que indique qué tan seguro estás del dato
-   según las fuentes; omite las claves que no hayas podido verificar. Los INMUEBLES NO
-   requieren búsqueda web ni confianza.
+   rendimiento, una descripción breve y la CLASIFICACIÓN: `clase_activo` (asset class),
+   `foco_geografico` (USA SOLO: EEUU, Desarrollados ex-US, Emergentes ex-Perú, Latam ex-Perú,
+   Perú) y `subyacente` (underlying), cada uno como líneas 'Nombre | pct'. CITA las fuentes en
+   `fuentes`. Además, en cada producto web incluye `confianza`: un mapa 0-100 por campo (claves:
+   administrador, producto, serie, tipo, moneda, rendimiento, comision, descripcion, clase_activo,
+   foco_geografico, subyacente) que indique qué tan seguro estás del dato según las fuentes; omite
+   las claves que no hayas podido verificar. Los INMUEBLES NO requieren búsqueda web ni confianza.
 4. PASO FINAL OBLIGATORIO: llama a `mostrar_fichas` UNA sola vez con:
    - `productos_bd`: los financieros encontrados en BD. En cada uno pasa `similitud` =
-     round(score*100) del resultado de buscar_productos_ficha (100 si el score fue "por_codigo").
+     round(score*100) del resultado de buscar_productos_ficha (100 si el score fue "por_codigo")
+     y `nombre_ficha` = el texto EXACTO del nombre como aparece en la ficha (para resaltar la
+     diferencia con el nombre de la BD cuando la similitud es baja).
    - `productos_web`: los financieros completados por web.
    - `inmuebles`: TODAS las filas de inmuebles (el servidor los busca en property_holding,
      por código o por nombre, y calcula la similitud).

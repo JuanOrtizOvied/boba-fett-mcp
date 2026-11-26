@@ -52,13 +52,23 @@
   .badge.web { background: var(--color-background-info, #D6E4F6); color: var(--color-text-info, #3266AD); }
   .badge.inm { background: var(--color-background-warning, #F7ECD6); color: var(--color-text-warning, #8A5A12); }
   .sim { font-weight: var(--font-weight-semibold, 600); }
-  /* Match dudoso: el nombre de la ficha no coincide casi-exacto con la BD (<95%). */
-  .card.alerta { border-color: var(--color-border-danger, #C8372D);
-    box-shadow: inset 3px 0 0 var(--color-border-danger, #C8372D);
-    background: var(--color-background-danger, #FBEBE9); }
-  .sim-alerta { color: var(--color-text-danger, #C8372D); font-weight: var(--font-weight-semibold, 600); }
+  /* Match dudoso (<95%): acento ámbar sutil, NO toda la card en rojo. */
+  .card.alerta { box-shadow: inset 3px 0 0 var(--color-border-warning, #C8872C); }
+  .sim-alerta { color: var(--color-text-warning, #8A5A12); font-weight: var(--font-weight-semibold, 600); }
   .alerta-msg { font-size: 11px; font-weight: var(--font-weight-semibold, 600);
-    color: var(--color-text-danger, #C8372D); display: flex; gap: 4px; align-items: flex-start; }
+    color: var(--color-text-warning, #8A5A12); display: flex; gap: 4px; align-items: flex-start; }
+  /* Diferencia de nombre ficha vs BD. */
+  .diff { font-size: 11px; background: var(--color-background-warning, #F7ECD6);
+    border-radius: var(--border-radius-md, 6px); padding: 6px 8px; display: flex;
+    flex-direction: column; gap: 2px; }
+  .diff .lbl { color: var(--color-text-tertiary, #73726C); }
+  .diff mark { background: var(--color-background-warning-bold, #F2C94C); color: inherit;
+    border-radius: 3px; padding: 0 2px; font-weight: var(--font-weight-semibold, 600); }
+  /* Botón "Buscar en web" resaltado (invita a buscar). */
+  .btn-web { background: var(--color-background-info, #D6E4F6);
+    color: var(--color-text-info, #3266AD); border-color: var(--color-text-info, #3266AD);
+    font-weight: var(--font-weight-semibold, 600); }
+  .btn-web.full { width: 100%; }
   .conf { font-size: 10px; font-weight: var(--font-weight-semibold, 600);
     color: var(--color-text-info, #3266AD); background: var(--color-background-info, #D6E4F6);
     border-radius: var(--border-radius-full, 999px); padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
@@ -170,6 +180,16 @@
       : "";
   }
 
+  // Resalta con <mark> las palabras de `a` que NO están en `b` (sin acentos ni caso),
+  // para mostrar en qué difiere el nombre de la ficha respecto del de la BD.
+  const _norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  function diffHTML(a, b) {
+    const setB = new Set(_norm(b).split(/\s+/).filter(Boolean));
+    return String(a ?? "").split(/\s+/).filter(Boolean)
+      .map((w) => setB.has(_norm(w)) ? esc(w) : `<mark>${esc(w)}</mark>`)
+      .join(" ");
+  }
+
   // Valor de un campo en forma legible (readonly): pct -> "x %", alloc -> líneas.
   function valorLegible(campo) {
     if (campo.value === "" || campo.value == null) return "";
@@ -194,11 +214,22 @@
       .map((campo) => filaC(campo.label, valorLegible(campo),
         campo.confianza != null ? ` <span class="conf">${campo.confianza} %</span>` : ""))
       .join("");
+    // Diferencia nombre ficha vs BD (solo cuando el match es dudoso y tenemos el nombre).
+    const diffBlock = (alerta && c.nombre_ficha)
+      ? `<div class="diff">
+           <div><span class="lbl">Ficha:</span> ${diffHTML(c.nombre_ficha, c.producto)}</div>
+           <div><span class="lbl">BD:</span> ${esc(c.producto)}</div>
+         </div>`
+      : "";
+    // Match financiero dudoso -> invitar a buscar el producto correcto en la web (arriba).
+    const webArriba = alerta && c.origen === "bd";
     return `
       <article class="card${alerta ? " alerta" : ""}">
         <span class="badge ${badgeCls}">${badgeTxt}</span>
         <div class="row"><span>Similitud BD</span><span class="sim${alerta ? " sim-alerta" : ""}">${c.similitud == null ? "—" : c.similitud + " %"}</span></div>
-        ${alerta ? `<div class="alerta-msg">⚠ El nombre no coincide exacto con la BD — revisá que sea el producto correcto.</div>` : ""}
+        ${alerta ? `<div class="alerta-msg">⚠ El nombre de la ficha no coincide exacto con la BD — revisá que sea el producto correcto.</div>` : ""}
+        ${diffBlock}
+        ${webArriba ? `<button class="btn-web full" data-act="web" data-i="${i}">🔎 Buscar el producto correcto en la web</button>` : ""}
         <div class="admin">${esc(c.administrador || (esInmueble ? "Inmueble" : "Administrador por confirmar"))}${cb("administrador")}</div>
         <div class="prod">${esc(c.producto)}${c.serie ? ` · Serie ${esc(c.serie)}` : ""}${cb("producto")}</div>
         ${fila("Código", c.codigo)}
@@ -218,7 +249,7 @@
             `<a data-u="${esc(u)}">Fuente ${j + 1}</a>`).join(" · ")}</div>` : ""}
         <div class="acts">
           <button data-act="edit" data-i="${i}">${editable ? "Editar" : "Completar y guardar"}</button>
-          ${esInmueble ? "" : `<button data-act="web" data-i="${i}">Buscar en web</button>`}
+          ${(esInmueble || webArriba) ? "" : `<button class="btn-web" data-act="web" data-i="${i}">Buscar en web</button>`}
         </div>
       </article>`;
   }

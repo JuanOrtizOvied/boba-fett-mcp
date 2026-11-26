@@ -54,6 +54,23 @@ class ProductoWeb(BaseModel):
     rendimiento: str | None = None
     comision: str | None = None
     descripcion: str | None = None
+    clase_activo: str | None = Field(
+        None,
+        description=(
+            "Asset class / clase de activo hallada en la web, como líneas 'Nombre | pct' "
+            "(ej. 'Renta Fija | 60\\nCash | 40') o solo nombres."
+        ),
+    )
+    foco_geografico: str | None = Field(
+        None,
+        description=(
+            "Geografía: USA SOLO estos valores: EEUU, Desarrollados ex-US, "
+            "Emergentes ex-Perú, Latam ex-Perú, Perú (como 'Nombre | pct')."
+        ),
+    )
+    subyacente: str | None = Field(
+        None, description="Underlying / subyacente, como líneas 'Nombre | pct'."
+    )
     valor_usd: float | None = None
     fuentes: list[str] = Field(default_factory=list)
     confianza: dict[str, int] = Field(
@@ -61,7 +78,8 @@ class ProductoWeb(BaseModel):
         description=(
             "Confianza 0-100 por campo según tu búsqueda web: qué tan seguro estás "
             "del valor. Claves: administrador, producto, serie, tipo, moneda, "
-            "rendimiento, comision, descripcion. Omite las que no buscaste."
+            "rendimiento, comision, descripcion, clase_activo, foco_geografico, "
+            "subyacente. Omite las que no buscaste."
         ),
     )
 
@@ -72,6 +90,14 @@ class ItemBD(BaseModel):
     code: str = Field(description="Código BD-xxxxx del producto encontrado en la base")
     serie: str | None = Field(None, description="Serie elegida, ej. 'Clase A' (opcional)")
     valor_usd: float | None = None
+    nombre_ficha: str | None = Field(
+        None,
+        description=(
+            "Nombre EXACTO como aparece en la ficha patrimonial (texto de la fila). "
+            "Se usa para mostrar la diferencia con el nombre de la BD cuando la "
+            "similitud es baja. Pásalo siempre que puedas."
+        ),
+    )
     similitud: float | None = Field(
         None,
         description=(
@@ -178,6 +204,9 @@ _CONF_A_COLUMNAS: dict[str, tuple[str, ...]] = {
     "serie": ("series",),
     "rendimiento": ("return_min", "return_max"),
     "comision": ("management_fee_ter",),
+    "clase_activo": ("asset_class",),
+    "foco_geografico": ("geographic_focus",),
+    "subyacente": ("underlying",),
 }
 
 
@@ -301,11 +330,12 @@ ORDER BY series, administrator
 
 
 def _card_desde_bd(prod, serie, arow, valor_usd, web: ProductoWeb | None,
-                   similitud: float | None = None) -> dict:
+                   similitud: float | None = None, nombre_ficha: str | None = None) -> dict:
     return {
         "origen": "bd",
         "codigo": prod["code"],
         "similitud": similitud,
+        "nombre_ficha": nombre_ficha,
         "ids": {
             "product": prod["id"],
             "series": serie["id"] if serie else None,
@@ -468,7 +498,8 @@ async def construir_cards(
             cands = [a for a in admin_rows if a["series"] == serie["series"]]
             arow = cands[0] if cands else None
         cards.append(
-            _card_desde_bd(prod, serie, arow, p.valor_usd, p.complemento_web, p.similitud)
+            _card_desde_bd(prod, serie, arow, p.valor_usd, p.complemento_web,
+                           p.similitud, p.nombre_ficha)
         )
 
     for w in productos_web:
@@ -490,6 +521,12 @@ async def construir_cards(
         cfee = _pct_uno_texto(w.comision)
         if cfee:
             prefill["management_fee_ter"] = cfee
+        if w.clase_activo:
+            prefill["asset_class"] = w.clase_activo
+        if w.foco_geografico:
+            prefill["geographic_focus"] = w.foco_geografico
+        if w.subyacente:
+            prefill["underlying"] = w.subyacente
         campos = editar.campos_prefill(prefill)
         conf_col = _confianza_por_columna(w.confianza)
         for campo in campos:

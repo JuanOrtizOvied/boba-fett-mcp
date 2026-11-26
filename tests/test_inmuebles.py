@@ -141,6 +141,7 @@ async def test_live() -> None:
     check(c["origen"] == "inmueble", "origen inmueble")
     check(c["codigo"] == "INM-00055", "match por código INM-00055")
     check(c["similitud"] == 100, "similitud 100 por código")
+    check(c["nombre_ficha"] == "Departamento Calle Van der Gen", "card lleva nombre_ficha")
     check(c["ids"]["holding"] is not None, "ids.holding presente")
     hid = c["ids"]["holding"]
 

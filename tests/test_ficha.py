@@ -84,11 +84,15 @@ async def test_client() -> None:
                         administrador="BlackRock",
                         moneda="Dólares",
                         rendimiento="~10% anual",
+                        clase_activo="Renta Variable | 100",
+                        foco_geografico="EEUU | 100",
+                        subyacente="US Large Cap | 100",
                         valor_usd=12000.0,
                         fuentes=["https://www.ishares.com"],
                         confianza={
                             "producto": 95, "administrador": 90,
                             "moneda": 80, "rendimiento": 60,
+                            "clase_activo": 70, "foco_geografico": 85, "subyacente": 55,
                         },
                     ).model_dump()
                 ]
@@ -109,6 +113,11 @@ async def test_client() -> None:
         # 'rendimiento' aplica a ambos extremos del rango.
         check(campos["return_min"].get("confianza") == 60, "campo return_min confianza 60")
         check(campos["return_max"].get("confianza") == 60, "campo return_max confianza 60")
+        # Clasificación web: valor prefilled + confianza en asset_class/geo/underlying.
+        check(campos["asset_class"]["value"] == "Renta Variable | 100", "asset_class prefilled")
+        check(campos["asset_class"].get("confianza") == 70, "asset_class confianza 70 (clase_activo)")
+        check(campos["geographic_focus"].get("confianza") == 85, "geographic_focus confianza 85")
+        check(campos["underlying"].get("confianza") == 55, "underlying confianza 55 (subyacente)")
         # Campos sin confianza declarada no la inventan.
         check("confianza" not in campos["ticker_isin"], "campo sin dato web no trae confianza")
 
