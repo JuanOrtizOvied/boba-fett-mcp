@@ -77,6 +77,9 @@ def test_geo_focus_enum() -> None:
     campos = {c["key"]: c for c in editar.campos_prefill({})}
     check(campos["geographic_focus"]["estricto"] is True, "geographic_focus estricto=True")
     check(campos["asset_class"]["estricto"] is False, "asset_class estricto=False")
+    # En productos financieros underlying es LIBRE (muchos subyacentes), no cerrado.
+    check(campos["underlying"]["estricto"] is False, "underlying financiero estricto=False")
+    check(editar.validar_alloc_enum("underlying", libre) is None, "underlying financiero libre pasa")
 
 
 async def test_rechazo_geo() -> None:

@@ -39,11 +39,18 @@ assets first, then inmuebles, then financial assets found in the DB.
   Perú" when país is Perú, else "Propiedades Directas Exterior" (any other/unknown
   country). Only geographic_focus is whitelisted/enforced; underlying stays free text
   (financial products have many underlying values). (2026-11-25)
-- The dropdown GUIDES and ENFORCES: the UI renders a closed `<select>` for strict
-  alloc fields (campo `estricto=true`, options from `data.opciones[key]`), and the
-  server REJECTS any off-list value on save via `editar.validar_alloc_enum` (wired
-  into actualizar/crear for both products and inmuebles). UI enforcement alone isn't
-  trusted; server validation is the real guarantee. (2026-11-25)
+- The dropdown GUIDES and ENFORCES: strict alloc fields carry `estricto=true` + their
+  closed `opciones` on the campo descriptor; the UI renders a `<select>` from those
+  per-card options (not the shared `data.opciones`, so each context gets its own
+  list), and the server REJECTS any off-list value on save via
+  `editar.validar_alloc_enum(col, v, enum)`. Enforced fields:
+  - geographic_focus (both products and inmuebles): the 5 BD buckets.
+  - underlying (INMUEBLES ONLY): Propiedades Directas Perú / Propiedades Directas
+    Exterior. Financial products keep underlying free text, so it is NOT in
+    editar.ALLOC_ENUM; inmuebles uses its own `_ALLOC_ENUM` (geographic_focus +
+    underlying) passed to validar_alloc_enum. Existing property_holding rows already
+    use only these 2 values. UI enforcement isn't trusted; server validation is the
+    real guarantee. (2026-11-25)
 
 ## Field kinds (property_holding, `code` excluded, is_deleted/timestamps excluded)
 - text : client, name, manager, administrator, currency, investment_horizon, usage

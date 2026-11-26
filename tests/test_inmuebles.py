@@ -94,10 +94,25 @@ def test_coerce() -> None:
     _, ac_err = m._coerce_cambios({"asset_class": "Inmobiliario Directo | 100"})
     check(not ac_err, "asset_class libre pasa")
 
-    # Las descriptors marcan estricto en geographic_focus (UI -> <select>).
+    # underlying en inmuebles TAMBIÉN es cerrado: Perú o Exterior.
+    _, u_ok = m._coerce_cambios({"underlying": "Propiedades Directas Exterior | 100"})
+    check(not u_ok, "underlying Exterior válido pasa")
+    _, u_ok2 = m._coerce_cambios({"underlying": "Propiedades Directas Perú | 100"})
+    check(not u_ok2, "underlying Perú válido pasa")
+    u_cols, u_err = m._coerce_cambios({"underlying": "Propiedades Directas Lima | 100"})
+    check(any("underlying" in e for e in u_err), "underlying fuera de lista -> error")
+    check("underlying" not in u_cols, "no escribe underlying inválido")
+
+    # Las descriptors marcan estricto + opciones (UI -> <select>).
     campos = {c["key"]: c for c in m.campos_prefill_inmueble({})}
     check(campos["geographic_focus"]["estricto"] is True, "geographic_focus estricto=True")
+    check(campos["geographic_focus"]["opciones"] == list(m.GEO_FOCUS_PERMITIDOS),
+          "geographic_focus opciones = whitelist")
+    check(campos["underlying"]["estricto"] is True, "underlying estricto=True")
+    check(campos["underlying"]["opciones"] == list(m.UNDERLYING_INMUEBLE_PERMITIDOS),
+          "underlying opciones = Perú/Exterior")
     check(campos["asset_class"]["estricto"] is False, "asset_class estricto=False")
+    check("opciones" not in campos["asset_class"], "asset_class sin opciones (libre)")
 
 
 async def test_client() -> None:

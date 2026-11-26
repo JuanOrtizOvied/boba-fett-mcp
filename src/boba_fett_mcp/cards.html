@@ -203,11 +203,11 @@
   }
   // Campo nombre de una fila alloc. estricto=true -> <select> cerrado (solo valores
   // de data.opciones[key]); si no, input libre con datalist de sugerencias.
-  function allocNameField(key, name, estricto) {
+  function allocNameField(key, name, estricto, opciones) {
     if (!estricto) {
       return `<input class="alloc-name" list="dl-${esc(key)}" value="${esc(name || "")}" placeholder="Nombre">`;
     }
-    const opts = (data && data.opciones && data.opciones[key]) || [];
+    const opts = Array.isArray(opciones) ? opciones : [];
     // Conserva un valor actual fuera de lista (no debería pasar) para no perderlo.
     const todas = (name && !opts.includes(name)) ? [name, ...opts] : opts;
     const options = [`<option value="">— elegir —</option>`]
@@ -215,9 +215,9 @@
       .join("");
     return `<select class="alloc-name">${options}</select>`;
   }
-  function allocRowHTML(key, r, estricto) {
+  function allocRowHTML(key, r, estricto, opciones) {
     return `<div class="alloc-row">
-      ${allocNameField(key, r.name || "", estricto)}
+      ${allocNameField(key, r.name || "", estricto, opciones)}
       <input class="alloc-pct" type="number" step="any" value="${esc(r.pct || "")}" placeholder="%">
       <button type="button" class="alloc-del" title="Quitar">×</button>
     </div>`;
@@ -228,11 +228,14 @@
     const lbl = campo.kind === "pct" ? `${esc(campo.label)} (%)` : esc(campo.label);
     if (campo.kind === "alloc") {
       const estricto = !!campo.estricto;
+      const opciones = campo.opciones || [];
       const filas = allocFilas(campo.value);
       const rows = (filas.length ? filas : [{ name: "", pct: "" }])
-        .map((r) => allocRowHTML(campo.key, r, estricto)).join("");
+        .map((r) => allocRowHTML(campo.key, r, estricto, opciones)).join("");
+      const attrs = estricto
+        ? ` data-estricto="1" data-opciones="${esc(JSON.stringify(opciones))}"` : "";
       return `<div class="f-lbl">${esc(campo.label)}${cf}</div>
-        <div class="alloc" data-key="${esc(campo.key)}"${estricto ? ' data-estricto="1"' : ""}>
+        <div class="alloc" data-key="${esc(campo.key)}"${attrs}>
           <div class="alloc-rows">${rows}</div>
           <button type="button" class="alloc-add">+ agregar</button>
         </div>`;
@@ -442,7 +445,9 @@
     if (add) {
       const cont = add.closest(".alloc");
       const estricto = cont.dataset.estricto === "1";
-      cont.querySelector(".alloc-rows").insertAdjacentHTML("beforeend", allocRowHTML(cont.dataset.key, {}, estricto));
+      let opciones = [];
+      if (estricto) { try { opciones = JSON.parse(cont.dataset.opciones || "[]"); } catch { /* vacío */ } }
+      cont.querySelector(".alloc-rows").insertAdjacentHTML("beforeend", allocRowHTML(cont.dataset.key, {}, estricto, opciones));
     }
   });
 

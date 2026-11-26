@@ -39,6 +39,17 @@ _CODE_RE = re.compile(r"^INM-\d+$", re.IGNORECASE)
 # VACÍO para que el usuario lo elija del desplegable, en vez de escribir uno inválido.
 GEO_FOCUS_PERMITIDOS = editar.GEO_FOCUS_PERMITIDOS
 
+# underlying de un inmueble es binario y CERRADO (desplegable + validación): Perú o
+# Exterior. No es el ALLOC_ENUM global de editar (ahí underlying es libre, porque los
+# productos financieros tienen muchos subyacentes); es específico del contexto inmueble.
+UNDERLYING_INMUEBLE_PERMITIDOS = (
+    "Propiedades Directas Perú", "Propiedades Directas Exterior",
+)
+_ALLOC_ENUM: dict[str, tuple[str, ...]] = {
+    "geographic_focus": GEO_FOCUS_PERMITIDOS,
+    "underlying": UNDERLYING_INMUEBLE_PERMITIDOS,
+}
+
 _PAIS_A_GEO = {
     "peru": "Perú",
     # EEUU
@@ -190,17 +201,24 @@ def _descripcion(row: Any) -> str | None:
     return " · ".join(partes) or None
 
 
+def _campo_dict_inmueble(
+    key: str, label: str, grupo: str, col: str, kind: str, value: str
+) -> dict:
+    """Descriptor for one inmueble field. Closed alloc columns (geographic_focus,
+    underlying) carry `estricto=true` + their `opciones` so the UI shows a <select>."""
+    d = {
+        "key": key, "label": label, "kind": kind, "table": grupo,
+        "value": value, "estricto": col in _ALLOC_ENUM,
+    }
+    if col in _ALLOC_ENUM:
+        d["opciones"] = list(_ALLOC_ENUM[col])
+    return d
+
+
 def campos_de_inmueble(row: Any) -> list[dict]:
     """Editable descriptors for a matched inmueble: {key,label,kind,table,value}."""
     return [
-        {
-            "key": key,
-            "label": label,
-            "kind": kind,
-            "table": grupo,
-            "value": editar.display(kind, row[col]),
-            "estricto": col in editar.ALLOC_ENUM,
-        }
+        _campo_dict_inmueble(key, label, grupo, col, kind, editar.display(kind, row[col]))
         for key, label, grupo, col, kind in _CAMPOS
     ]
 
@@ -208,14 +226,7 @@ def campos_de_inmueble(row: Any) -> list[dict]:
 def campos_prefill_inmueble(prefill: dict[str, str]) -> list[dict]:
     """ALL editable fields empty except where prefill[key] is given (new inmueble)."""
     return [
-        {
-            "key": key,
-            "label": label,
-            "kind": kind,
-            "table": grupo,
-            "value": prefill.get(key, ""),
-            "estricto": col in editar.ALLOC_ENUM,
-        }
+        _campo_dict_inmueble(key, label, grupo, col, kind, prefill.get(key, ""))
         for key, label, grupo, col, kind in _CAMPOS
     ]
 
@@ -367,7 +378,7 @@ def _coerce_cambios(cambios: dict[str, Any]) -> tuple[dict[str, Any], list[str]]
         except editar.CoercionError as exc:
             errores.append(f"{key}: {exc}")
             continue
-        enum_err = editar.validar_alloc_enum(col, v) if kind == "alloc" else None
+        enum_err = editar.validar_alloc_enum(col, v, _ALLOC_ENUM) if kind == "alloc" else None
         if enum_err:
             errores.append(f"{key}: {enum_err}")
             continue

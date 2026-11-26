@@ -189,14 +189,17 @@ def display(kind: str, raw: Any) -> str:
     return ""
 
 
-def validar_alloc_enum(column: str, raw_json: Any) -> str | None:
+def validar_alloc_enum(
+    column: str, raw_json: Any, enum: dict[str, tuple[str, ...]] | None = None
+) -> str | None:
     """For a closed-list alloc column, ensure every name is allowed.
 
-    `raw_json` is the coerced jsonb text ([{name,slugs,percentage}]). Returns an
-    error message if any name is off-list, else None. Columns without a whitelist
-    (asset_class, underlying) always pass.
+    `raw_json` is the coerced jsonb text ([{name,slugs,percentage}]). `enum` is the
+    column->allowed map to check against (defaults to ALLOC_ENUM; callers with a
+    context-specific whitelist, e.g. inmuebles, pass their own). Returns an error
+    message if any name is off-list, else None. A column absent from the map passes.
     """
-    permitido = ALLOC_ENUM.get(column)
+    permitido = (enum if enum is not None else ALLOC_ENUM).get(column)
     if not permitido:
         return None
     try:
@@ -215,6 +218,18 @@ def validar_alloc_enum(column: str, raw_json: Any) -> str | None:
     return None
 
 
+def _campo_dict(c: Campo, value: str) -> dict:
+    """Descriptor for one editable field. Strict alloc columns (in ALLOC_ENUM) carry
+    `estricto=true` + their closed `opciones`, so the UI renders a <select>."""
+    d = {
+        "key": c.key, "label": c.label, "kind": c.kind, "table": c.table,
+        "value": value, "estricto": c.column in ALLOC_ENUM,
+    }
+    if c.column in ALLOC_ENUM:
+        d["opciones"] = list(ALLOC_ENUM[c.column])
+    return d
+
+
 def campos_de_card(prod_row: Any, serie_row: Any, admin_row: Any) -> list[dict]:
     """Editable descriptors for one card: {key,label,kind,table,value}."""
     out: list[dict] = []
@@ -224,16 +239,7 @@ def campos_de_card(prod_row: Any, serie_row: Any, admin_row: Any) -> list[dict]:
         if row is None:
             continue
         for c in lista:
-            out.append(
-                {
-                    "key": c.key,
-                    "label": c.label,
-                    "kind": c.kind,
-                    "table": c.table,
-                    "value": display(c.kind, row[c.column]),
-                    "estricto": c.column in ALLOC_ENUM,
-                }
-            )
+            out.append(_campo_dict(c, display(c.kind, row[c.column])))
     return out
 
 
@@ -246,16 +252,7 @@ def campos_prefill(prefill: dict[str, str]) -> list[dict]:
     out: list[dict] = []
     for lista in CAMPOS_POR_TABLA.values():
         for c in lista:
-            out.append(
-                {
-                    "key": c.key,
-                    "label": c.label,
-                    "kind": c.kind,
-                    "table": c.table,
-                    "value": prefill.get(c.key, ""),
-                    "estricto": c.column in ALLOC_ENUM,
-                }
-            )
+            out.append(_campo_dict(c, prefill.get(c.key, "")))
     return out
 
 
