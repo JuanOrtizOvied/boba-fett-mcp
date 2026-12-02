@@ -11,6 +11,11 @@ import { z } from "zod";
 
 import { findProducts, opcionesAlloc } from "./repository";
 import { construirCards, ItemBDSchema, ProductoWebSchema, type Card } from "./cards_ficha";
+import {
+  construirCardsInmuebles,
+  ItemInmuebleSchema,
+  opcionesAllocInmuebles,
+} from "./cards_inmuebles";
 
 // cards.html is imported as a Text module (see wrangler.jsonc "rules"); on a Worker
 // there is no filesystem to read it from at runtime.
@@ -64,18 +69,30 @@ function createServer(): McpServer {
       inputSchema: z.object({
         productos_bd: z.array(ItemBDSchema).default([]),
         productos_web: z.array(ProductoWebSchema).default([]),
+        inmuebles: z.array(ItemInmuebleSchema).default([]),
         titulo: z.string().default("Productos de la ficha patrimonial"),
       }),
       _meta: { ui: { resourceUri: UI_URI } },
     },
-    async ({ productos_bd, productos_web, titulo }) => {
-      const { cards, total } = await construirCards(productos_bd, productos_web);
+    async ({ productos_bd, productos_web, inmuebles, titulo }) => {
+      const { cards: cardsFin, total: totalFin } = await construirCards(productos_bd, productos_web);
+      const cardsInm = await construirCardsInmuebles(inmuebles);
+      const totalInm = cardsInm.reduce((s, c) => s + ((c.valor_usd as number | null) || 0), 0);
+      const cards = [...cardsFin, ...cardsInm];
+      const total = totalFin + totalInm;
+
+      // Dropdowns: union of the catalog and property_holding distinct allocation names.
       const opciones = await opcionesAlloc();
+      const opInm = await opcionesAllocInmuebles();
+      for (const [col, valores] of Object.entries(opInm)) {
+        opciones[col] = [...new Set([...(opciones[col] ?? []), ...valores])].sort();
+      }
 
       const deBd = cards.filter((c: Card) => c.origen === "bd").length;
-      const deWeb = cards.length - deBd;
+      const deInm = cards.filter((c: Card) => c.origen === "inmueble").length;
+      const deWeb = cards.length - deBd - deInm;
       const resumen =
-        `${cards.length} ítems (${deWeb} nuevos, ${deBd} de base de datos), ` +
+        `${cards.length} ítems (${deWeb} nuevos, ${deInm} inmuebles, ${deBd} de base de datos), ` +
         `total USD ${Math.round(total).toLocaleString("en-US")}.`;
 
       return {

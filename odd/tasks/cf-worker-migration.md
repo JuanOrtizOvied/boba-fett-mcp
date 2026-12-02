@@ -82,8 +82,15 @@ the Python server behind a named tunnel (route A).
           returned correct resumen, cards (21 campos each, estricto/opciones right, pct &
           alloc formatting right), total, and opciones. REMAINING: user confirms the card
           UI renders in claude.ai.
-    - [ ] S2b: inmuebles (construir_cards_inmuebles + ItemInmueble + property_holding
-          opciones_alloc) added to mostrar_fichas.
+    - [x] S2b (DONE, verified live): worker/src/cards_inmuebles.ts (zod ItemInmueble,
+          _PAIS_A_GEO + geoFocusDePais, inmueble _ALLOC_ENUM (geographic_focus +
+          binary underlying), gestor Perú/Exterior, CAMPOS, campos_de/prefill_inmueble,
+          _card_desde_row/_card_nuevo, by-code + fuzzy matching, opcionesAllocInmuebles).
+          mostrar_fichas now takes `inmuebles`, merges cards + option dropdowns, and the
+          resumen counts inmuebles. tsc exit 0; deployed; a BD product + a new inmueble
+          (país Peru) returned correct counts/total and the país→geo + gestor + closed-
+          list underlying derivation (Perú | 100, Propiedades Directas Perú, etc.).
+  S2 COMPLETE (render path). Still pending: user visual confirm in claude.ai.
 - [ ] S3 Write tools: actualizar/crear producto + inmueble; enum validation ported
         (geographic_focus; currency/horizon text enums; underlying inmueble).
 - [ ] S4 LLM: llm_search via Anthropic API fetch (secret).
