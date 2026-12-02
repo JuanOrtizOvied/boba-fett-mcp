@@ -71,8 +71,19 @@ the Python server behind a named tunnel (route A).
         via Hyperdrive (pg_trgm/unaccent working on the managed DB). S1 DONE.
         NOTE for S3 (writes): Hyperdrive caches by default → consider disabling cache or
         a short max_age so edited products don't show stale data in the card.
-- [ ] S2 Read tools: mostrar_fichas + card builders (ficha + inmuebles) in TS;
-        content-hash UI versioning preserved.
+- [~] S2 Read tools: mostrar_fichas + card builders. Sub-sliced S2a/S2b.
+    - [x] S2a (DONE, verified live): worker/src/fields.ts (editable-field descriptors,
+          read-side of editar.py: Campo lists, ALLOC_ENUM/TEXT_ENUM, display/formatAlloc,
+          camposDeCard/camposPrefill), repository.ts +loadByCodes +opcionesAlloc,
+          cards_ficha.ts (zod ItemBD/ProductoWeb schemas + helpers + _card_desde_bd +
+          construirCards), index.ts registers mostrar_fichas (app, UI_URI) + UI resource
+          serving cards.html (CSP unpkg.com). UI_URI = content-hash (FNV-1a) for cache
+          bust. tsc exit 0; deployed; tools/call mostrar_fichas with a BD + a web product
+          returned correct resumen, cards (21 campos each, estricto/opciones right, pct &
+          alloc formatting right), total, and opciones. REMAINING: user confirms the card
+          UI renders in claude.ai.
+    - [ ] S2b: inmuebles (construir_cards_inmuebles + ItemInmueble + property_holding
+          opciones_alloc) added to mostrar_fichas.
 - [ ] S3 Write tools: actualizar/crear producto + inmueble; enum validation ported
         (geographic_focus; currency/horizon text enums; underlying inmueble).
 - [ ] S4 LLM: llm_search via Anthropic API fetch (secret).

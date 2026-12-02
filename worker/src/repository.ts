@@ -55,13 +55,13 @@ export interface ProductDetail {
 
 // node-postgres returns NUMERIC/DECIMAL as strings to avoid precision loss, and
 // jsonb as already-parsed JS values. These helpers normalize both.
-function toNumber(value: unknown): number | null {
+export function toNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : null;
 }
 
-function parseAllocations(raw: unknown): Allocation[] {
+export function parseAllocations(raw: unknown): Allocation[] {
   let arr: unknown = raw;
   if (arr === null || arr === undefined) return [];
   if (typeof arr === "string") {
@@ -249,5 +249,88 @@ export async function getProduct(code: string): Promise<ProductDetail | null> {
         };
       }),
     };
+  });
+}
+
+// ---------------------------------------------------------------- card builders
+
+export type Row = Record<string, unknown>;
+
+export interface LoadedProduct {
+  product: Row;
+  series: Row[];
+  admin: Row[];
+}
+
+/** Load product + series + admin for a set of codes in one connection (port of
+ * _cargar_por_codes). Returns a map keyed by product code. */
+export async function loadByCodes(codes: string[]): Promise<Map<string, LoadedProduct>> {
+  const unique = [...new Set(codes.filter((c) => c))];
+  const out = new Map<string, LoadedProduct>();
+  if (unique.length === 0) return out;
+
+  return withClient(async (client: Client) => {
+    const prodRes = await client.query(
+      `
+        SELECT id, code, name, ticker_isin, manager, currency, investment_horizon,
+               asset_class, geographic_focus, underlying
+        FROM catalog_product
+        WHERE code = ANY($1::text[]) AND is_deleted = false
+        `,
+      [unique],
+    );
+    const seriesRes = await client.query(
+      `
+        SELECT id, product_code, series, management_fee_ter, return_min, return_max,
+               flows_min, flows_max
+        FROM catalog_product_series
+        WHERE product_code = ANY($1::text[]) AND is_deleted = false
+        ORDER BY series
+        `,
+      [unique],
+    );
+    const adminRes = await client.query(
+      `
+        SELECT id, product_code, series, administrator, custody_fee, buy_commission,
+               sell_commission, billing_currency, minimum_usd, min_commission_usd
+        FROM catalog_product_series_admin
+        WHERE product_code = ANY($1::text[]) AND is_deleted = false
+        ORDER BY series, administrator
+        `,
+      [unique],
+    );
+
+    for (const r of prodRes.rows as Row[]) {
+      out.set(r.code as string, { product: r, series: [], admin: [] });
+    }
+    for (const s of seriesRes.rows as Row[]) {
+      out.get(s.product_code as string)?.series.push(s);
+    }
+    for (const a of adminRes.rows as Row[]) {
+      out.get(a.product_code as string)?.admin.push(a);
+    }
+    return out;
+  });
+}
+
+// Fixed jsonb allocation columns whose DISTINCT names feed the UI dropdowns. The
+// column names come ONLY from this list (never user input), so interpolating them
+// into the SQL is safe.
+const COLS_ALLOC = ["asset_class", "geographic_focus", "underlying"] as const;
+
+/** DISTINCT allocation names per jsonb column (port of opciones_alloc). */
+export async function opcionesAlloc(): Promise<Record<string, string[]>> {
+  return withClient(async (client: Client) => {
+    const out: Record<string, string[]> = {};
+    for (const col of COLS_ALLOC) {
+      const res = await client.query(
+        `SELECT DISTINCT e->>'name' AS name
+         FROM catalog_product p, LATERAL jsonb_array_elements(p.${col}) e
+         WHERE p.is_deleted = false AND e->>'name' IS NOT NULL AND e->>'name' <> ''
+         ORDER BY name`,
+      );
+      out[col] = (res.rows as Row[]).map((r) => r.name as string);
+    }
+    return out;
   });
 }

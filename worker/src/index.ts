@@ -1,6 +1,5 @@
-// S0 spike: a stateless MCP server on a Cloudflare Worker that renders one MCP App
-// card. Proves the stack (createMcpHandler + ext-apps v2) BEFORE porting the real
-// tools and the Postgres layer. No database here by design.
+// Stateless remote MCP server on a Cloudflare Worker (migration route B).
+// S0: MCP Apps proven. S1: Postgres over Hyperdrive. S2a: real ficha cards.
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import {
@@ -10,87 +9,98 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 
-import { findProducts } from "./repository";
+import { findProducts, opcionesAlloc } from "./repository";
+import { construirCards, ItemBDSchema, ProductoWebSchema, type Card } from "./cards_ficha";
 
 // cards.html is imported as a Text module (see wrangler.jsonc "rules"); on a Worker
 // there is no filesystem to read it from at runtime.
-import cardHtml from "./card.html";
+import cardsHtml from "./cards.html";
 
-const RESOURCE_URI = "ui://boba-fett/spike-card.html";
+// Content-hash the UI so the URI changes whenever cards.html changes — this busts
+// the client-side resource cache per URI (same intent as the Python server's sha1
+// suffix; FNV-1a is enough here, it is a cache key, not a security hash).
+function contentHash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+const UI_URI = `ui://fichas/cards.${contentHash(cardsHtml)}.html`;
 
 function createServer(): McpServer {
-  const server = new McpServer({
-    name: "Boba Fett Worker (spike)",
-    version: "0.0.0",
-  });
+  const server = new McpServer({ name: "Boba Fett MCP (Worker)", version: "0.1.0" });
 
-  // Tool -> UI link via _meta.ui.resourceUri. Calling it returns a card.
-  registerAppTool(
-    server,
-    "spike_card",
-    {
-      title: "Spike card",
-      description:
-        "S0 smoke test: returns an MCP App card rendered from the Cloudflare Worker.",
-      inputSchema: z.object({
-        mensaje: z
-          .string()
-          .optional()
-          .describe("Optional text echoed back inside the card."),
-      }),
-      _meta: { ui: { resourceUri: RESOURCE_URI } },
-    },
-    async ({ mensaje }) => {
-      const payload = {
-        message: mensaje ?? "Hola desde el Worker",
-        timestamp: new Date().toISOString(),
-      };
-      return {
-        content: [{ type: "text", text: JSON.stringify(payload) }],
-        structuredContent: payload,
-      };
-    },
-  );
-
-  // S1 smoke tool: proves the Worker can reach Postgres through Hyperdrive and run
-  // the ported fuzzy search. Text-only (no card yet — that is S2).
+  // S1 smoke tool: proves Hyperdrive/Postgres connectivity + ported fuzzy search.
   server.registerTool(
     "buscar_catalogo",
     {
-      description:
-        "S1 smoke test: fuzzy-search the product catalog via Hyperdrive/Postgres.",
-      inputSchema: {
-        query: z.string().describe("Product name or fragment to search for."),
-      },
+      description: "Fuzzy-search the product catalog via Hyperdrive/Postgres.",
+      inputSchema: { query: z.string().describe("Product name or fragment to search for.") },
     },
     async ({ query }) => {
       const results = await findProducts({ query, limit: 5 });
       const lines = results.map((p) => `- ${p.code} · ${p.name}`).join("\n");
       return {
         content: [
-          {
-            type: "text",
-            text: `Encontrados ${results.length}:\n${lines || "(sin resultados)"}`,
-          },
+          { type: "text", text: `Encontrados ${results.length}:\n${lines || "(sin resultados)"}` },
         ],
       };
     },
   );
 
-  // UI resource: serves the card HTML. Empty CSP = no external resources (secure
-  // default); the spike card is fully self-contained.
+  // Main render tool: builds all ficha cards and returns the structured_content the
+  // UI draws. (Inmuebles come in S2b.)
+  registerAppTool(
+    server,
+    "mostrar_fichas",
+    {
+      title: "Mostrar fichas",
+      description:
+        "Muestra al usuario las cards de la ficha (financieros de BD + nuevos de web). " +
+        "Llamar UNA sola vez al final, con todos los ítems.",
+      inputSchema: z.object({
+        productos_bd: z.array(ItemBDSchema).default([]),
+        productos_web: z.array(ProductoWebSchema).default([]),
+        titulo: z.string().default("Productos de la ficha patrimonial"),
+      }),
+      _meta: { ui: { resourceUri: UI_URI } },
+    },
+    async ({ productos_bd, productos_web, titulo }) => {
+      const { cards, total } = await construirCards(productos_bd, productos_web);
+      const opciones = await opcionesAlloc();
+
+      const deBd = cards.filter((c: Card) => c.origen === "bd").length;
+      const deWeb = cards.length - deBd;
+      const resumen =
+        `${cards.length} ítems (${deWeb} nuevos, ${deBd} de base de datos), ` +
+        `total USD ${Math.round(total).toLocaleString("en-US")}.`;
+
+      return {
+        content: [{ type: "text", text: resumen }],
+        structuredContent: { titulo, total_usd: total, cards, opciones },
+      };
+    },
+  );
+
+  // UI resource (MCP App): the cards grid. CSP allows unpkg because cards.html loads
+  // the ext-apps app bridge from there.
   registerAppResource(
     server,
-    "Spike card UI",
-    RESOURCE_URI,
+    "Fichas UI",
+    UI_URI,
     { mimeType: RESOURCE_MIME_TYPE },
     async () => ({
       contents: [
         {
-          uri: RESOURCE_URI,
+          uri: UI_URI,
           mimeType: RESOURCE_MIME_TYPE,
-          text: cardHtml,
-          _meta: { ui: { prefersBorder: true } },
+          text: cardsHtml,
+          _meta: {
+            ui: { csp: { resourceDomains: ["https://unpkg.com"] }, prefersBorder: false },
+          },
         },
       ],
     }),

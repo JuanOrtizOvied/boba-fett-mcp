@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Productos de la ficha</title>
+<style>
+  :root { background: transparent; }
+  body {
+    margin: 0; padding: 12px;
+    font-family: var(--font-sans, system-ui, sans-serif);
+    font-size: var(--font-text-sm-size, 14px);
+    color: var(--color-text-primary, #141413);
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  h1 { font-size: var(--font-heading-md-size, 16px); font-weight: var(--font-weight-semibold, 600); margin: 0; }
+  .meta { color: var(--color-text-tertiary, #73726C); font-size: var(--font-text-xs-size, 12px); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .chip, button {
+    font: inherit; font-size: var(--font-text-xs-size, 12px);
+    border: var(--border-width-regular, 0.5px) solid var(--color-border-primary, #1F1E1D66);
+    background: transparent; color: inherit; border-radius: var(--border-radius-full, 999px);
+    padding: 6px 10px; cursor: pointer; min-height: 32px;
+  }
+  .chip[aria-pressed="true"] { background: var(--color-background-inverse, #141413); color: var(--color-text-inverse, #fff); }
+  .combo { font: inherit; font-size: var(--font-text-xs-size, 12px); color: inherit;
+    background: transparent; cursor: pointer; min-height: 32px; padding: 6px 10px;
+    border: var(--border-width-regular, 0.5px) solid var(--color-border-primary, #1F1E1D66);
+    border-radius: var(--border-radius-full, 999px); }
+
+  /* secciones apiladas; cada una con su fila de cards */
+  #cards { display: flex; flex-direction: column; gap: 14px; }
+  .sec-title { font-size: 12px; text-transform: uppercase; letter-spacing: .03em;
+    color: var(--color-text-tertiary, #73726C); font-weight: var(--font-weight-semibold, 600); margin-bottom: 6px; }
+  /* inline = carrusel horizontal; fullscreen = grilla */
+  .cards-row { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+  body.full .cards-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); overflow: visible; }
+  .card {
+    flex: 0 0 280px; scroll-snap-align: start;
+    background: var(--color-background-secondary, #F5F4ED);
+    border: var(--border-width-regular, 0.5px) solid var(--color-border-tertiary, #1F1E1D26);
+    border-radius: var(--border-radius-lg, 10px); padding: 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .admin { font-size: var(--font-text-xs-size, 12px); color: var(--color-text-secondary, #3D3D3A); text-transform: uppercase; letter-spacing: .02em; }
+  .prod { font-weight: var(--font-weight-semibold, 600); line-height: 1.3; }
+  .row { display: flex; justify-content: space-between; gap: 8px; font-size: var(--font-text-xs-size, 12px); }
+  .row span:first-child { color: var(--color-text-tertiary, #73726C); }
+  .row span:last-child { text-align: right; white-space: pre-line; }
+  .badge { align-self: flex-start; font-size: 11px; padding: 2px 8px; border-radius: 999px; }
+  .badge.bd  { background: var(--color-background-success, #E9F1DC); color: var(--color-text-success, #265B19); }
+  .badge.web { background: var(--color-background-info, #D6E4F6); color: var(--color-text-info, #3266AD); }
+  .badge.inm { background: var(--color-background-warning, #F7ECD6); color: var(--color-text-warning, #8A5A12); }
+  .sim { font-weight: var(--font-weight-semibold, 600); }
+  /* Match dudoso (<95%): acento ámbar sutil, NO toda la card en rojo. */
+  .card.alerta { box-shadow: inset 3px 0 0 var(--color-border-warning, #C8872C); }
+  .sim-alerta { color: var(--color-text-warning, #8A5A12); font-weight: var(--font-weight-semibold, 600); }
+  .alerta-msg { font-size: 11px; font-weight: var(--font-weight-semibold, 600);
+    color: var(--color-text-warning, #8A5A12); display: flex; gap: 4px; align-items: flex-start; }
+  /* Diferencia de nombre ficha vs BD. */
+  .diff { font-size: 11px; background: var(--color-background-warning, #F7ECD6);
+    border-radius: var(--border-radius-md, 6px); padding: 6px 8px; display: flex;
+    flex-direction: column; gap: 2px; }
+  .diff .lbl { color: var(--color-text-tertiary, #73726C); }
+  .diff mark { background: var(--color-background-warning-bold, #F2C94C); color: inherit;
+    border-radius: 3px; padding: 0 2px; font-weight: var(--font-weight-semibold, 600); }
+  /* Botón "Buscar en web" resaltado (invita a buscar). */
+  .btn-web { background: var(--color-background-info, #D6E4F6);
+    color: var(--color-text-info, #3266AD); border-color: var(--color-text-info, #3266AD);
+    font-weight: var(--font-weight-semibold, 600); }
+  .btn-web.full { width: 100%; }
+  .web-hint { font-size: 11px; color: var(--color-text-tertiary, #73726C); }
+  .conf { font-size: 10px; font-weight: var(--font-weight-semibold, 600);
+    color: var(--color-text-info, #3266AD); background: var(--color-background-info, #D6E4F6);
+    border-radius: var(--border-radius-full, 999px); padding: 1px 6px; margin-left: 4px; white-space: nowrap; }
+  .desc { font-size: var(--font-text-xs-size, 12px); color: var(--color-text-secondary, #3D3D3A); }
+  .extra { display: none; }
+  body.full .extra { display: block; }
+  .src a { font-size: 11px; color: var(--color-text-info, #3266AD); cursor: pointer; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .acts button { min-height: 28px; padding: 4px 10px; }
+  .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--color-text-tertiary, #73726C); margin-top: 6px; }
+  label.f { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--color-text-tertiary, #73726C); }
+  label.f input, label.f textarea {
+    font: inherit; font-size: var(--font-text-xs-size, 12px);
+    color: var(--color-text-primary, #141413);
+    background: var(--color-background-primary, #fff);
+    border: var(--border-width-regular, 0.5px) solid var(--color-border-primary, #1F1E1D66);
+    border-radius: var(--border-radius-md, 6px); padding: 5px 7px; min-height: 30px;
+  }
+  label.f textarea { resize: vertical; }
+  .f-lbl { font-size: 11px; color: var(--color-text-tertiary, #73726C); margin-top: 2px; }
+  .alloc { display: flex; flex-direction: column; gap: 4px; }
+  .alloc-row { display: flex; gap: 4px; align-items: center; }
+  .alloc-row input, .alloc-row select {
+    font: inherit; font-size: var(--font-text-xs-size, 12px);
+    color: var(--color-text-primary, #141413);
+    background: var(--color-background-primary, #fff);
+    border: var(--border-width-regular, 0.5px) solid var(--color-border-primary, #1F1E1D66);
+    border-radius: var(--border-radius-md, 6px); padding: 5px 7px; min-height: 30px;
+  }
+  .alloc-row .alloc-name { flex: 1 1 auto; min-width: 0; }
+  .alloc-row .alloc-pct { width: 68px; flex: 0 0 auto; }
+  .alloc-row .alloc-del { min-height: 26px; min-width: 26px; padding: 2px 6px; line-height: 1; }
+  .alloc-add { align-self: flex-start; min-height: 26px; padding: 3px 9px; font-size: 11px; }
+  .msg { font-size: 11px; color: var(--color-text-secondary, #3D3D3A); min-height: 14px; }
+  .empty { color: var(--color-text-tertiary, #73726C); font-size: var(--font-text-xs-size, 12px); padding: 8px 0; }
+  .skeleton { height: 150px; flex: 0 0 280px; border-radius: 10px; background: var(--color-background-secondary, #F5F4ED); opacity: .6; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="titulo">Cargando productos…</h1>
+    <div class="meta" id="resumen"></div>
+  </div>
+  <button id="expand" hidden>Ver todo</button>
+</header>
+<div class="chips" id="filtros"></div>
+<div id="cards"><div class="cards-row"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div></div>
+<div id="datalists" hidden></div>
+
+<script type="module">
+  import { App, applyHostStyleVariables, applyDocumentTheme, applyHostFonts }
+    from "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => n == null ? "—" : "USD " + Number(n).toLocaleString("es-PE", { maximumFractionDigits: 0 });
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // Labels de los grupos de campos (según la tabla de origen).
+  const GRUPOS = { product: "Producto", series: "Serie", admin: "Custodio",
+    inmueble: "Inmueble", clasificacion: "Clasificación", rendimiento: "Rendimiento" };
+
+  // Categorías de las cards: definen los chips de filtro Y el orden de las secciones.
+  // [clave, etiqueta del chip, título de la sección]. Orden fijo pedido por negocio:
+  // financieros nuevos -> financieros con código (BD) -> inmuebles nuevos -> inmuebles con código (BD).
+  const CATS = [
+    ["fin-nuevos", "Activos financieros nuevos", "Activos financieros nuevos (sin código, buscados en la web)"],
+    ["fin-bd", "Activos financieros en BD", "Activos financieros con código (encontrados en la base de datos)"],
+    ["inm-nuevos", "Inmuebles nuevos", "Inmuebles nuevos (sin código)"],
+    ["inm-bd", "Inmuebles en BD", "Inmuebles con código (encontrados en la base de datos)"],
+  ];
+  // Un inmueble "con código" = encontrado en la BD (tiene holding id); si no, es nuevo.
+  const categoria = (c) =>
+    c.origen === "web" ? "fin-nuevos"
+    : c.origen === "bd" ? "fin-bd"
+    : c.origen === "inmueble" ? ((c.ids && c.ids.holding) ? "inm-bd" : "inm-nuevos")
+    : "otros";
+
+  // Debajo de este % de similitud, el match con la BD se marca como dudoso (revisar).
+  const UMBRAL_ALERTA = 95;
+
+  let data = null, filtro = "Todos", filtroAdmin = "Todos";
+  const editando = new Set();   // índices de cards en modo edición
+
+  const app = new App({ name: "Fichas Sabbi", version: "1.0.0" },
+                      { availableDisplayModes: ["inline", "fullscreen"] });
+
+  function aplicarContexto(ctx) {
+    if (!ctx) return;
+    if (ctx.theme) applyDocumentTheme(ctx.theme);
+    if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+    if (ctx.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
+    document.body.classList.toggle("full", ctx.displayMode === "fullscreen");
+    const modos = ctx.availableDisplayModes ?? [];
+    $("expand").hidden = !modos.includes("fullscreen");
+    $("expand").textContent = ctx.displayMode === "fullscreen" ? "Volver" : "Ver todo";
+    const ins = ctx.safeAreaInsets;
+    if (ins) document.body.style.padding = `${12 + ins.top}px ${12 + ins.right}px ${12 + ins.bottom}px ${12 + ins.left}px`;
+  }
+
+  function fila(label, valor) {
+    return valor ? `<div class="row"><span>${esc(label)}</span><span>${esc(valor)}</span></div>` : "";
+  }
+
+  // Igual que fila() pero admite un badge de confianza (HTML ya seguro) junto al label.
+  function filaC(label, valor, badge) {
+    return valor
+      ? `<div class="row"><span>${esc(label)}${badge || ""}</span><span>${esc(valor)}</span></div>`
+      : "";
+  }
+
+  // Resalta con <mark> las palabras de `a` que NO están en `b` (sin acentos ni caso),
+  // para mostrar en qué difiere el nombre de la ficha respecto del de la BD.
+  const _norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  function diffHTML(a, b) {
+    const setB = new Set(_norm(b).split(/\s+/).filter(Boolean));
+    return String(a ?? "").split(/\s+/).filter(Boolean)
+      .map((w) => setB.has(_norm(w)) ? esc(w) : `<mark>${esc(w)}</mark>`)
+      .join(" ");
+  }
+
+  // Valor de un campo en forma legible (readonly): pct -> "x %", alloc -> líneas.
+  function valorLegible(campo) {
+    if (campo.value === "" || campo.value == null) return "";
+    if (campo.kind === "pct") return campo.value + " %";
+    return campo.value;
+  }
+
+  // --- vista de lectura de una card ----------------------------------------
+  function cardLectura(c, i) {
+    const esInmueble = c.origen === "inmueble";
+    const editable = !!(c.ids && (c.ids.product || c.ids.holding));
+    // Alerta: card ya matcheada con la BD pero cuyo nombre no coincide casi-exacto.
+    const alerta = editable && c.similitud != null && c.similitud < UMBRAL_ALERTA;
+    const badgeCls = c.origen === "bd" ? "bd" : esInmueble ? "inm" : "web";
+    const badgeTxt = c.origen === "bd" ? "Base de datos"
+      : esInmueble ? (editable ? "Inmueble" : "Inmueble nuevo") : "Web";
+    // Solo las cards web (dato del LLM) muestran confianza por campo.
+    const esWeb = c.origen === "web";
+    const conf = c.confianza || {};
+    const cb = (k) => (esWeb && conf[k] != null) ? ` <span class="conf">${conf[k]} %</span>` : "";
+    const extras = (c.campos ?? [])
+      .map((campo) => filaC(campo.label, valorLegible(campo),
+        campo.confianza != null ? ` <span class="conf">${campo.confianza} %</span>` : ""))
+      .join("");
+    // Diferencia nombre ficha vs BD (solo cuando el match es dudoso y tenemos el nombre).
+    const diffBlock = (alerta && c.nombre_ficha)
+      ? `<div class="diff">
+           <div><span class="lbl">Ficha:</span> ${diffHTML(c.nombre_ficha, c.producto)}</div>
+           <div><span class="lbl">BD:</span> ${esc(c.producto)}</div>
+         </div>`
+      : "";
+    // Match financiero dudoso -> invitar a buscar el producto correcto en la web (arriba).
+    const webArriba = alerta && c.origen === "bd";
+    return `
+      <article class="card${alerta ? " alerta" : ""}">
+        <span class="badge ${badgeCls}">${badgeTxt}</span>
+        <div class="row"><span>Similitud BD</span><span class="sim${alerta ? " sim-alerta" : ""}">${c.similitud == null ? "—" : c.similitud + " %"}</span></div>
+        ${alerta ? `<div class="alerta-msg">⚠ El nombre de la ficha no coincide exacto con la BD — revisá que sea el producto correcto.</div>` : ""}
+        ${diffBlock}
+        ${webArriba ? `<button class="btn-web full" data-act="web" data-i="${i}">🔎 Buscar el producto correcto en la web</button>
+        <div class="web-hint">Se buscará por el nombre de la ficha: «${esc(c.nombre_ficha || c.producto)}»</div>` : ""}
+        <div class="admin">${esc(c.administrador || (esInmueble ? "Inmueble" : "Administrador por confirmar"))}${cb("administrador")}</div>
+        <div class="prod">${esc(c.producto)}${c.serie ? ` · Serie ${esc(c.serie)}` : ""}${cb("producto")}</div>
+        ${fila("Código", c.codigo)}
+        ${esInmueble ? fila("País", c.pais) : fila("Custodio", c.custodio)}
+        ${filaC("Tipo", c.tipo, cb("tipo"))}
+        ${filaC("Moneda", c.moneda, cb("moneda"))}
+        ${filaC("Rendimiento", c.rendimiento, cb("rendimiento"))}
+        ${esInmueble
+          ? (c.alquiler_mensual_usd != null ? `<div class="row"><span>Alquiler/mes</span><span>${fmt(c.alquiler_mensual_usd)}</span></div>` : "")
+          : filaC("Comisión", c.comision, cb("comision"))}
+        <div class="row"><span>Valor</span><span>${fmt(c.valor_usd)}</span></div>
+        <div class="extra">
+          ${c.descripcion ? `<div class="desc">${esc(c.descripcion)}${cb("descripcion")}</div>` : ""}
+          ${extras}
+        </div>
+        ${(c.fuentes ?? []).length ? `<div class="src extra">${c.fuentes.map((u, j) =>
+            `<a data-u="${esc(u)}">Fuente ${j + 1}</a>`).join(" · ")}</div>` : ""}
+        <div class="acts">
+          <button data-act="edit" data-i="${i}">${editable ? "Editar" : "Completar y guardar"}</button>
+          ${(esInmueble || webArriba) ? "" : `<button class="btn-web" data-act="web" data-i="${i}">Buscar en web</button>`}
+        </div>
+      </article>`;
+  }
+
+  // --- vista de edición de una card ----------------------------------------
+  // Un campo alloc se guarda como texto "nombre | pct" por línea; en la UI es
+  // una lista de filas (desplegable de nombre + número de %).
+  function allocFilas(value) {
+    return String(value || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+      const i = l.indexOf("|");
+      return i === -1
+        ? { name: l.trim(), pct: "" }
+        : { name: l.slice(0, i).trim(), pct: l.slice(i + 1).trim() };
+    });
+  }
+  // Campo nombre de una fila alloc. estricto=true -> <select> cerrado (solo valores
+  // de data.opciones[key]); si no, input libre con datalist de sugerencias.
+  function allocNameField(key, name, estricto, opciones) {
+    if (!estricto) {
+      return `<input class="alloc-name" list="dl-${esc(key)}" value="${esc(name || "")}" placeholder="Nombre">`;
+    }
+    const opts = Array.isArray(opciones) ? opciones : [];
+    // Conserva un valor actual fuera de lista (no debería pasar) para no perderlo.
+    const todas = (name && !opts.includes(name)) ? [name, ...opts] : opts;
+    const options = [`<option value="">— elegir —</option>`]
+      .concat(todas.map((o) => `<option value="${esc(o)}"${o === name ? " selected" : ""}>${esc(o)}</option>`))
+      .join("");
+    return `<select class="alloc-name">${options}</select>`;
+  }
+  function allocRowHTML(key, r, estricto, opciones) {
+    return `<div class="alloc-row">
+      ${allocNameField(key, r.name || "", estricto, opciones)}
+      <input class="alloc-pct" type="number" step="any" value="${esc(r.pct || "")}" placeholder="%">
+      <button type="button" class="alloc-del" title="Quitar">×</button>
+    </div>`;
+  }
+  function inputCampo(campo) {
+    const v = esc(campo.value);
+    const cf = campo.confianza != null ? ` <span class="conf">${campo.confianza} % conf.</span>` : "";
+    const lbl = campo.kind === "pct" ? `${esc(campo.label)} (%)` : esc(campo.label);
+    if (campo.kind === "alloc") {
+      const estricto = !!campo.estricto;
+      const opciones = campo.opciones || [];
+      const filas = allocFilas(campo.value);
+      const rows = (filas.length ? filas : [{ name: "", pct: "" }])
+        .map((r) => allocRowHTML(campo.key, r, estricto, opciones)).join("");
+      const attrs = estricto
+        ? ` data-estricto="1" data-opciones="${esc(JSON.stringify(opciones))}"` : "";
+      return `<div class="f-lbl">${esc(campo.label)}${cf}</div>
+        <div class="alloc" data-key="${esc(campo.key)}"${attrs}>
+          <div class="alloc-rows">${rows}</div>
+          <button type="button" class="alloc-add">+ agregar</button>
+        </div>`;
+    }
+    // Campo de texto con lista cerrada (moneda, horizonte): <select> en vez de input.
+    if (campo.estricto && (campo.opciones || []).length) {
+      const vacia = campo.value ? "" : `<option value="" selected>— elegir —</option>`;
+      const opts = campo.opciones.map((o) =>
+        `<option value="${esc(o)}"${o === campo.value ? " selected" : ""}>${esc(o)}</option>`).join("");
+      return `<label class="f">${lbl}${cf}<select data-key="${esc(campo.key)}">${vacia}${opts}</select></label>`;
+    }
+    const im = (campo.kind === "pct" || campo.kind === "num") ? ' inputmode="decimal"' : "";
+    return `<label class="f">${lbl}${cf}<input data-key="${esc(campo.key)}" value="${v}"${im}></label>`;
+  }
+
+  function cardEdicion(c, i) {
+    const campos = c.campos ?? [];
+    const esInmueble = c.origen === "inmueble";
+    const esCrear = !(c.ids && (c.ids.product || c.ids.holding));
+    const codigoLinea = esCrear
+      ? `<div class="row"><span>Código</span><span>se asignará al guardar</span></div>`
+      : `<div class="row"><span>Código</span><span>${esc(c.codigo || "—")}</span></div>`;
+    let html = `<form class="edit" data-i="${i}">
+      <div class="prod">${esc(c.producto)}</div>
+      ${codigoLinea}`;
+    let grupoActual = null;
+    for (const campo of campos) {
+      if (campo.table !== grupoActual) {
+        grupoActual = campo.table;
+        html += `<div class="grp">${esc(GRUPOS[grupoActual] || grupoActual)}</div>`;
+      }
+      html += inputCampo(campo);
+    }
+    html += `
+      <div class="msg" data-i="${i}"></div>
+      <div class="acts">
+        <button type="button" data-act="save" data-i="${i}">${esCrear ? (esInmueble ? "Guardar inmueble" : "Guardar producto") : "Guardar"}</button>
+        <button type="button" data-act="cancel" data-i="${i}">Cancelar</button>
+      </div>
+    </form>`;
+    const badgeCls = esCrear ? (esInmueble ? "inm" : "web") : (esInmueble ? "inm" : "bd");
+    const badgeTxt = esCrear ? (esInmueble ? "Nuevo inmueble" : "Nuevo producto") : "Editando";
+    return `<article class="card">
+      <span class="badge ${badgeCls}">${badgeTxt}</span>
+      ${html}
+    </article>`;
+  }
+
+  function render() {
+    if (!data) return;
+    $("titulo").textContent = data.titulo ?? "Productos de la ficha";
+    const cards = data.cards ?? [];
+    $("resumen").textContent = `${cards.length} productos · ${fmt(data.total_usd)}`;
+
+    if (data.opciones) {
+      $("datalists").innerHTML = Object.entries(data.opciones).map(([k, arr]) =>
+        `<datalist id="dl-${esc(k)}">${(arr || []).map((o) => `<option value="${esc(o)}"></option>`).join("")}</datalist>`
+      ).join("");
+    }
+
+    // Filtros por categoría: "Todos" + solo las categorías presentes, en el orden fijo.
+    const todas = cards.map((c, i) => ({ c, i }));
+    const presentes = new Set(todas.map(({ c }) => categoria(c)));
+    if (filtro !== "Todos" && !presentes.has(filtro)) filtro = "Todos";
+    // Chips por categoría + combobox por administradora (se combinan con AND).
+    const admins = ["Todos", ...new Set(todas.map(({ c }) => c.administrador || "Sin administrador"))];
+    if (filtroAdmin !== "Todos" && !admins.includes(filtroAdmin)) filtroAdmin = "Todos";
+    const chips = [["Todos", "Todos"], ...CATS.filter(([k]) => presentes.has(k)).map(([k, l]) => [k, l])];
+    const combo = `<select class="combo" id="fadmin" aria-label="Administradora">${
+      admins.map((a) =>
+        `<option value="${esc(a)}"${a === filtroAdmin ? " selected" : ""}>${a === "Todos" ? "Todas las administradoras" : esc(a)}</option>`
+      ).join("")}</select>`;
+    $("filtros").innerHTML = chips.map(([k, l]) =>
+      `<button class="chip" aria-pressed="${k === filtro}" data-a="${esc(k)}">${esc(l)}</button>`).join("") + combo;
+    $("filtros").querySelectorAll(".chip").forEach((b) => b.onclick = () => { filtro = b.dataset.a; render(); });
+    const fa = $("fadmin");
+    if (fa) fa.onchange = () => { filtroAdmin = fa.value; render(); };
+
+    const seccion = (titulo, grupo) => {
+      if (!grupo.length) return "";
+      const cs = grupo.map(({ c, i }) =>
+        editando.has(i) ? cardEdicion(c, i) : cardLectura(c, i)).join("");
+      return `<section><div class="sec-title">${esc(titulo)}</div><div class="cards-row">${cs}</div></section>`;
+    };
+    // Secciones en el orden fijo de CATS; se aplican AMBOS filtros (categoría + administradora).
+    const coincide = (c) =>
+      filtroAdmin === "Todos" || (c.administrador || "Sin administrador") === filtroAdmin;
+    const html = CATS
+      .filter(([k]) => filtro === "Todos" || filtro === k)
+      .map(([k, , titulo]) => seccion(titulo, todas.filter(({ c }) => categoria(c) === k && coincide(c))))
+      .join("");
+    $("cards").innerHTML = html || `<div class="empty">No hay productos para este filtro.</div>`;
+
+    $("cards").querySelectorAll(".src a").forEach((a) => a.onclick = () => app.openLink({ url: a.dataset.u }));
+    $("cards").querySelectorAll("button[data-act]").forEach((b) => {
+      const i = Number(b.dataset.i);
+      const act = b.dataset.act;
+      b.onclick = () => {
+        if (act === "edit") { editando.add(i); render(); }
+        else if (act === "cancel") { editando.delete(i); render(); }
+        else if (act === "save") guardar(i);
+        else if (act === "web") buscarWeb(i);
+      };
+    });
+  }
+
+  // --- acciones -------------------------------------------------------------
+  async function guardar(i) {
+    const card = data.cards[i];
+    const form = $("cards").querySelector(`form.edit[data-i="${i}"]`);
+    if (!form) return;
+    const msg = form.querySelector(".msg");
+    const esInmueble = card.origen === "inmueble";
+    const esCrear = esInmueble ? !(card.ids && card.ids.holding) : !(card.ids && card.ids.product);
+    const originales = Object.fromEntries((card.campos ?? []).map((c) => [c.key, c.value ?? ""]));
+    const allocKeys = new Set((card.campos ?? []).filter((c) => c.kind === "alloc").map((c) => c.key));
+    const cambios = {};
+    const aplicar = (k, val) => {
+      if (esCrear) { if (val.trim() !== "") cambios[k] = val; }
+      else if (val !== (originales[k] ?? "")) cambios[k] = val;
+    };
+    // Campos simples (input de texto/número). Los contenedores alloc también tienen
+    // data-key pero no .value útil: se saltean y se arman aparte.
+    form.querySelectorAll("input[data-key], textarea[data-key], select[data-key]").forEach((el) => {
+      if (!allocKeys.has(el.dataset.key)) aplicar(el.dataset.key, el.value);
+    });
+    // Campos alloc: filas (nombre | pct) -> texto.
+    form.querySelectorAll(".alloc[data-key]").forEach((cont) => {
+      const lineas = [...cont.querySelectorAll(".alloc-row")].map((row) => {
+        const name = row.querySelector(".alloc-name").value.trim();
+        const pct = row.querySelector(".alloc-pct").value.trim();
+        return name ? (pct ? `${name} | ${pct}` : name) : null;
+      }).filter(Boolean);
+      aplicar(cont.dataset.key, lineas.join("\n"));
+    });
+    if (!Object.keys(cambios).length) {
+      msg.textContent = esCrear
+        ? (esInmueble ? "Completá al menos el inmueble y el cliente." : "Completá al menos el nombre del producto.")
+        : "No hay cambios para guardar.";
+      return;
+    }
+
+    msg.textContent = "Guardando…";
+    const tool = esInmueble
+      ? (esCrear ? "crear_inmueble" : "actualizar_inmueble")
+      : (esCrear ? "crear_producto" : "actualizar_producto");
+    let args;
+    if (esInmueble) {
+      args = esCrear
+        ? { cambios, valor_usd: card.valor_usd ?? null }
+        : { holding_id: card.ids.holding, valor_usd: card.valor_usd ?? null, cambios };
+    } else {
+      args = esCrear
+        ? { cambios, valor_usd: card.valor_usd ?? null }
+        : {
+            product_id: card.ids.product,
+            series_id: card.ids.series ?? null,
+            admin_id: card.ids.admin ?? null,
+            valor_usd: card.valor_usd ?? null,
+            cambios,
+          };
+    }
+    try {
+      const res = await app.callServerTool({ name: tool, arguments: args });
+      if (res.isError) { msg.textContent = "Error al guardar."; return; }
+      const out = res.structuredContent;
+      if (out && out.ok && out.card) {
+        data.cards[i] = out.card;   // la card web pasa a ser de BD
+        editando.delete(i);
+        render();
+      } else {
+        msg.textContent = out?.mensaje || "No se pudo guardar.";
+      }
+    } catch (e) {
+      msg.textContent = "Error: " + (e?.message || String(e));
+    }
+  }
+
+  async function buscarWeb(i) {
+    const c = data.cards[i];
+    const editable = !!(c.ids && (c.ids.product || c.ids.holding));
+    const alerta = editable && c.similitud != null && c.similitud < UMBRAL_ALERTA;
+    // En un match dudoso el nombre de la BD es el producto EQUIVOCADO: hay que buscar
+    // por el nombre EXACTO de la ficha (el del Excel que se subió), no por el de la BD.
+    const porFicha = alerta && !!c.nombre_ficha;
+    const texto = porFicha
+      ? `Busca en la web el producto de inversión que figura en la ficha patrimonial con este `
+        + `nombre EXACTO: «${c.nombre_ficha}». La coincidencia actual en la base de datos `
+        + `(«${c.producto}») tiene baja similitud (${c.similitud} %), así que NO la uses: `
+        + `identifica el producto por el nombre de la ficha. Quiero administrador, tipo, moneda, `
+        + `serie/clase, comisión/TER, rendimiento anual, clase de activo, geografía y subyacente, `
+        + `con su confianza por campo, citando fuentes. Luego vuelve a llamar mostrar_fichas.`
+      : `Busca en la web datos actualizados de este producto de inversión: `
+        + `${[c.producto, c.administrador ? `(${c.administrador})` : "", c.codigo ? `[${c.codigo}]` : ""].filter(Boolean).join(" ")}. `
+        + `Quiero rendimiento anual, comisión/TER, custodio, moneda y una descripción breve, `
+        + `citando fuentes. Si corresponde, vuelve a llamar mostrar_fichas con el dato corregido.`;
+    await app.sendMessage({ role: "user", content: [{ type: "text", text: texto }] });
+  }
+
+  // Abrir en el panel grande (fullscreen) automáticamente si el host lo permite.
+  async function autoExpandir() {
+    const ctx = app.getHostContext();
+    const modos = ctx?.availableDisplayModes ?? [];
+    if (ctx?.displayMode === "fullscreen" || !modos.includes("fullscreen")) return;
+    try {
+      const r = await app.requestDisplayMode({ mode: "fullscreen" });
+      document.body.classList.toggle("full", r?.mode === "fullscreen");
+      $("expand").textContent = r?.mode === "fullscreen" ? "Volver" : "Ver todo";
+    } catch { /* el host puede exigir gesto del usuario: queda "Ver todo" */ }
+  }
+
+  // Registrar handlers ANTES de connect()
+  app.ontoolresult = async ({ structuredContent }) => {
+    data = structuredContent;
+    editando.clear();
+    render();
+    await autoExpandir();
+  };
+  app.onhostcontextchanged = (ctx) => aplicarContexto({ ...app.getHostContext(), ...ctx });
+
+  // Agregar / quitar filas de alloc (delegado y persistente entre renders).
+  $("cards").addEventListener("click", (e) => {
+    const del = e.target.closest(".alloc-del");
+    if (del) { del.closest(".alloc-row")?.remove(); return; }
+    const add = e.target.closest(".alloc-add");
+    if (add) {
+      const cont = add.closest(".alloc");
+      const estricto = cont.dataset.estricto === "1";
+      let opciones = [];
+      if (estricto) { try { opciones = JSON.parse(cont.dataset.opciones || "[]"); } catch { /* vacío */ } }
+      cont.querySelector(".alloc-rows").insertAdjacentHTML("beforeend", allocRowHTML(cont.dataset.key, {}, estricto, opciones));
+    }
+  });
+
+  $("expand").onclick = async () => {
+    const actual = app.getHostContext()?.displayMode;
+    const r = await app.requestDisplayMode({ mode: actual === "fullscreen" ? "inline" : "fullscreen" });
+    document.body.classList.toggle("full", r?.mode === "fullscreen");
+    $("expand").textContent = r?.mode === "fullscreen" ? "Volver" : "Ver todo";
+  };
+
+  await app.connect();
+  aplicarContexto(app.getHostContext());
+</script>
+</body>
+</html>
