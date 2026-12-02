@@ -1,0 +1,108 @@
+# Feature: Migrate the MCP server to a Cloudflare Worker (TypeScript) for production with Claude
+
+## Objective
+Re-implement the current Python FastMCP server as a REMOTE MCP server running on a
+Cloudflare Worker, so Claude can use it in production (stable HTTPS endpoint on the
+edge, no laptop/quick-tunnel). Chosen explicitly by the user (route B) over keeping
+the Python server behind a named tunnel (route A).
+
+## Why a rewrite (not a port)
+- A Worker is a request/response handler, NOT a long-lived ASGI server; FastMCP 2.x
+  (`mcp.run()`, `fastmcp.apps`) does not run on it.
+- Python Workers exist and even support asyncpg + Hyperdrive, but not FastMCP, so TS
+  is the pragmatic target.
+- The business logic (SQL, fuzzy matching, coercion, enum validation) is portable in
+  concept but must be rewritten in TypeScript.
+- `cards.html` is host-agnostic HTML and is REUSED as-is (served as the ui:// resource).
+
+## Verified package versions (npm registry, 2026-12-02)
+- `agents` = 0.34.1 — `createMcpHandler` from `agents/mcp/server`.
+- `@modelcontextprotocol/server` = 2.4.0 — the v2 SDK `McpServer` (NOT the old
+  `@modelcontextprotocol/sdk`); this is what ext-apps v2 and createMcpHandler use.
+- `@modelcontextprotocol/ext-apps` = 2.0.4 — `./server` export: registerAppTool,
+  registerAppResource, RESOURCE_MIME_TYPE (`text/html;profile=mcp-app`).
+- Worker has no filesystem: `cards.html` is imported as a Text module via wrangler
+  `rules: [{ type: "Text", globs: ["**/*.html"] }]`, not read with node:fs.
+
+## Grounded stack (verified against docs 2026-12-01)
+- Transport/handler: Cloudflare Agents SDK `createMcpHandler` (stateless, Streamable
+  HTTP) wrapped in the Worker `fetch`. `McpAgent` (Durable Objects) is legacy — avoid
+  unless we need shared state. (blog.cloudflare.com/remote-model-context-protocol-servers-mcp)
+- MCP server: `McpServer` from the official TS SDK, created inside the handler factory.
+- MCP Apps (the cards): `@modelcontextprotocol/ext-apps/server` — `registerAppResource`
+  (serves ui:// HTML, `text/html;profile=mcp-app`, `_meta.ui` CSP) + `registerAppTool`
+  (`_meta.ui.resourceUri` links tool→UI). This is the same pattern as Claude's own MCP
+  Apps quickstart. (claude.com/docs/connectors/building/mcp-apps/quickstart)
+- Postgres: Hyperdrive binding (`env.HYPERDRIVE.connectionString`) + `pg` (node-postgres
+  >=8.16.3), `nodejs_compat`, `compatibility_date >= 2024-09-23`.
+  (developers.cloudflare.com/hyperdrive/examples/connect-to-postgres)
+- LLM (llm_search/buscar_producto): call the Anthropic API via `fetch` from the Worker
+  (no Python SDK); key in a Worker secret.
+
+## Open decisions / blockers
+- [~] **DB reachability from Cloudflare** (BLOCKS S1, not S0): user says the DB is
+      reachable via `DATABASE_URL` — but that proves reachability FROM THIS MACHINE,
+      not from the Cloudflare edge. Still to confirm: is the Postgres host public +
+      TLS (managed provider → Hyperdrive direct) or local/private (→ Cloudflare Tunnel
+      / workers-vpc)? Resolve before S1. S0 proceeds in parallel (no DB needed).
+- [ ] Auth model: start authless (like the CF template) with a hard-to-guess URL, or
+      add OAuth/bearer from the start. Default proposal: authless first, token later.
+- [ ] Repo layout: new `worker/` directory in this repo (Python server kept as the
+      reference during migration), separate package.json + wrangler.jsonc.
+- [ ] Risk: no single end-to-end example combining `createMcpHandler` + ext-apps on
+      Workers — de-risk with a spike (S0) before porting everything.
+
+## Planned slices (delivery > 400 lines -> chained; strategy ask-on-risk)
+- [~] S0 Spike (IN PROGRESS, route: direct inline — greenfield, APIs freshly verified):
+        scaffold Worker (wrangler) + 1 trivial tool + 1 MCP App resource (serve a card
+        shell). Deploy preview, confirm Claude RENDERS a card from the Worker. Gate: if
+        MCP Apps doesn't work via createMcpHandler, reassess (McpAgent fallback). No DB.
+        Local half (install + typecheck + wrangler dev /mcp) is doable here; the render
+        confirmation needs the user to connect Claude to the deployed/tunneled Worker.
+- [~] S1 DB layer (IN PROGRESS, route: direct inline — exact SQL ported from
+        repository.py): `worker/src/db.ts` (per-request pg Client over the Hyperdrive
+        binding; Hyperdrive pools server-side) + `worker/src/repository.ts` (findProducts
+        = buscar_productos_ficha, getProduct = load-by-code) with parameterized SQL,
+        is_deleted guard, pg_trgm/unaccent preserved verbatim. pg 8.23.1 (Worker-safe,
+        NUMERIC→string handled by toNumber; jsonb pre-parsed, parseAllocations handles
+        both). Smoke tool `buscar_catalogo` added to index.ts. `tsc --noEmit` exit 0.
+        VERIFIED LIVE: Hyperdrive config id da5d45ddfa224b289ff34a6dc00b7c96 bound;
+        deployed; `buscar_catalogo` query "fondo" returned 5 real products from Postgres
+        via Hyperdrive (pg_trgm/unaccent working on the managed DB). S1 DONE.
+        NOTE for S3 (writes): Hyperdrive caches by default → consider disabling cache or
+        a short max_age so edited products don't show stale data in the card.
+- [ ] S2 Read tools: mostrar_fichas + card builders (ficha + inmuebles) in TS;
+        content-hash UI versioning preserved.
+- [ ] S3 Write tools: actualizar/crear producto + inmueble; enum validation ported
+        (geographic_focus; currency/horizon text enums; underlying inmueble).
+- [ ] S4 LLM: llm_search via Anthropic API fetch (secret).
+- [ ] S5 Prod: auth, custom domain, wrangler deploy, connector config for Claude; docs.
+
+## S0 progress (2026-12-02)
+Scaffold created under `worker/` (package.json, wrangler.jsonc, tsconfig.json,
+src/index.ts, src/card.html, src/html.d.ts). Local half of the spike PASSES:
+- `npm install` OK. Peer-dep facts discovered: ext-apps 2.0.4 needs **zod ^4**, and
+  wrangler 4.170 needs **@cloudflare/workers-types ^5**.
+- `npx tsc --noEmit` → exit 0 (APIs compile as used).
+- `wrangler dev --local` boots; `POST /mcp` initialize → serverInfo "Boba Fett
+  Worker (spike)", caps tools+resources.
+- `tools/list` → `spike_card` with `_meta.ui.resourceUri = ui://boba-fett/spike-card.html`.
+- `resources/list`/`read` → card served as `text/html;profile=mcp-app` (3066 bytes).
+- `tools/call spike_card` → returns `structuredContent` (message+timestamp). The
+  tool→UI link lives on the tool DEFINITION (not the call result), as expected.
+DEPLOYED to Cloudflare (account sabbi-tecnologia): public URL
+`https://boba-fett-worker.sabbi-tecnologia.workers.dev` — MCP endpoint `/mcp`
+verified live (HTTP/2 200, initialize returns serverInfo). Stable URL (workers.dev),
+not an ephemeral tunnel.
+REMAINING (only the visual gate): user adds this URL as a connector in claude.ai and
+calls `spike_card` to confirm the card RENDERS. Once confirmed, S0 is DONE and S1
+(Hyperdrive + pg) can start — pending the Postgres public-reachability answer.
+
+## Checks
+- wrangler dev (local) + a deployed preview URL.
+- Claude connects to the Worker and renders cards end to end.
+- Parity tests against the Python behavior for a sample ficha.
+
+## Next step
+Resolve the DB-reachability question, then start S0 (spike) to de-risk MCP Apps on
+the Worker before porting the rest.

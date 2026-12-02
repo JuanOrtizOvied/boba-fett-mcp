@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "boba-fett-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-23",
+  "compatibility_flags": ["nodejs_compat"],
+  // Worker has no filesystem: import *.html as a string (Text module) instead of
+  // reading it with node:fs at runtime. This is how cards.html will be served.
+  "rules": [
+    { "type": "Text", "globs": ["**/*.html"], "fallthrough": true }
+  ],
+  // Postgres over Hyperdrive. The `id` is NOT a secret (it points to a Hyperdrive
+  // config that holds the connection string server-side); the connection string
+  // itself never lives in this file. Create the config with:
+  //   npx wrangler hyperdrive create boba-fett-db --connection-string="postgres://..."
+  // then paste the returned id below. For `wrangler dev`, set the env var
+  //   WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://...
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "da5d45ddfa224b289ff34a6dc00b7c96" }
+  ],
+  "observability": { "enabled": true }
+}
