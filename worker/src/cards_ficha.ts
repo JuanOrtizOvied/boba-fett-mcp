@@ -3,7 +3,7 @@
 // structured_content and cards.html renders.
 import { z } from "zod";
 import { camposDeCard, camposPrefill, g, type CampoDescriptor } from "./fields";
-import { loadByCodes, parseAllocations, type Row } from "./repository";
+import { loadByCodes, fetchForRefresh, parseAllocations, type Row } from "./repository";
 
 // --------------------------------------------------------------------- schemas
 
@@ -313,4 +313,17 @@ export async function construirCards(
 
   const total = cards.reduce((s, c) => s + ((c.valor_usd as number | null) || 0), 0);
   return { cards, total };
+}
+
+/** Rebuild a single BD card from the live rows (port of ficha.refrescar_card),
+ * used after a save so the UI can swap in the persisted values. */
+export async function refrescarCard(
+  productId: number,
+  seriesId: number | null,
+  adminId: number | null,
+  valorUsd: number | null,
+): Promise<Card | null> {
+  const rows = await fetchForRefresh(productId, seriesId, adminId);
+  if (!rows) return null;
+  return cardDesdeBd(rows.prod, rows.serie, rows.arow, valorUsd, null, 100, null);
 }

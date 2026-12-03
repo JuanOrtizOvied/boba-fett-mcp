@@ -160,3 +160,142 @@ export function camposPrefill(prefill: Record<string, string>): CampoDescriptor[
   }
   return out;
 }
+
+// ---------------------------------------------------------------- write-side
+// (port of editar.py: coercion + closed-list validation. The DB transactions
+// that consume these live in repository.ts / cards_inmuebles.ts.)
+
+// The ONLY table the UI may write per `table`. Fixed literals, never user input.
+export const TABLA_SQL: Record<string, string> = {
+  product: "catalog_product",
+  series: "catalog_product_series",
+  admin: "catalog_product_series_admin",
+};
+
+// key -> Campo whitelist. A key absent here can never be written.
+export const FIELDS: Record<string, Campo> = Object.fromEntries(
+  Object.values(CAMPOS_POR_TABLA)
+    .flat()
+    .map((c) => [c.key, c]),
+);
+
+export class CoercionError extends Error {}
+
+function slug(name: string): string {
+  let base = name.normalize("NFKD").replace(/[̀-ͯ]/g, "");
+  base = base
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
+  return base || "otros";
+}
+
+/** 'Renta fija | 60\nCash | 40' -> jsonb text [{name,slugs,percentage}]. */
+export function parseAlloc(texto: string): string {
+  const items: { name: string; slugs: string[]; percentage: number | null }[] = [];
+  for (const raw of (texto ?? "").split("\n")) {
+    const linea = raw.trim();
+    if (!linea) continue;
+    let nombre: string;
+    let pctStr: string;
+    const bar = linea.indexOf("|");
+    if (bar >= 0) {
+      nombre = linea.slice(0, bar);
+      pctStr = linea.slice(bar + 1);
+    } else {
+      nombre = linea;
+      pctStr = "";
+    }
+    nombre = nombre.trim();
+    if (!nombre) continue;
+    pctStr = pctStr.trim().replace(/%/g, "");
+    let percentage: number | null = null;
+    if (pctStr) {
+      const n = Number(pctStr);
+      percentage = Number.isFinite(n) ? n : null;
+    }
+    items.push({ name: nombre, slugs: [slug(nombre)], percentage });
+  }
+  return JSON.stringify(items);
+}
+
+function num(value: unknown): number | null {
+  const s = String(value ?? "")
+    .trim()
+    .replace(/%/g, "")
+    .replace(/,/g, "")
+    .replace(/USD/g, "")
+    .trim();
+  if (s === "") return null;
+  const n = Number(s);
+  if (!Number.isFinite(n)) throw new CoercionError(`'${value}' no es un número válido`);
+  return n;
+}
+
+/** Turn a UI display value into the value stored in the column. */
+export function coerce(kind: Campo["kind"], value: unknown): unknown {
+  if (kind === "text") {
+    const s = value === null || value === undefined ? "" : String(value).trim();
+    return s || null;
+  }
+  if (kind === "num") return num(value);
+  if (kind === "pct") {
+    const n = num(value);
+    return n === null ? null : n / 100;
+  }
+  if (kind === "alloc") return parseAlloc(value === null || value === undefined ? "" : String(value));
+  throw new CoercionError(`tipo de campo desconocido: ${kind}`);
+}
+
+/** For a closed-list alloc column, reject any name off-list. Returns an error
+ * message or null. `enumMap` defaults to ALLOC_ENUM (callers with a context
+ * whitelist, e.g. inmuebles, pass their own). */
+export function validarAllocEnum(
+  column: string,
+  rawJson: unknown,
+  enumMap: Record<string, readonly string[]> = ALLOC_ENUM,
+): string | null {
+  const permitido = enumMap[column];
+  if (!permitido || permitido.length === 0) return null;
+  let items: unknown;
+  try {
+    items = typeof rawJson === "string" ? JSON.parse(rawJson) : (rawJson ?? []);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(items)) return null;
+  const malos: string[] = [];
+  for (const it of items) {
+    if (it && typeof it === "object") {
+      const n = String((it as Record<string, unknown>).name ?? "").trim();
+      if (n && !permitido.includes(n)) malos.push(n);
+    }
+  }
+  if (malos.length) {
+    return `valor no permitido: ${malos.join(", ")}. Opciones válidas: ${permitido.join(", ")}`;
+  }
+  return null;
+}
+
+function normEnum(s: string): string {
+  const base = s.normalize("NFKD").replace(/[̀-ͯ]/g, "");
+  return base.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** For a closed-list TEXT column, map `value` to its canonical allowed form.
+ * Returns [canonicalValue, error]. Empty/null passes (optional field). */
+export function validarTextEnum(
+  column: string,
+  value: unknown,
+  enumMap: Record<string, readonly string[]> = TEXT_ENUM,
+): [unknown, string | null] {
+  const permitido = enumMap[column];
+  if (!permitido || permitido.length === 0 || value === null || value === undefined || value === "") {
+    return [value, null];
+  }
+  const objetivo = normEnum(String(value));
+  for (const opt of permitido) {
+    if (normEnum(opt) === objetivo) return [opt, null];
+  }
+  return [value, `valor no permitido: ${value}. Opciones válidas: ${permitido.join(", ")}`];
+}

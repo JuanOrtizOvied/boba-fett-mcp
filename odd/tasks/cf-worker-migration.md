@@ -91,8 +91,24 @@ the Python server behind a named tunnel (route A).
           (país Peru) returned correct counts/total and the país→geo + gestor + closed-
           list underlying derivation (Perú | 100, Propiedades Directas Perú, etc.).
   S2 COMPLETE (render path). Still pending: user visual confirm in claude.ai.
-- [ ] S3 Write tools: actualizar/crear producto + inmueble; enum validation ported
-        (geographic_focus; currency/horizon text enums; underlying inmueble).
+- [x] S3 Write tools (DONE; actualizar verified live, create paths code-complete):
+        fields.ts +write-side (coerce, parseAlloc/slug, validarAllocEnum/validarTextEnum,
+        FIELDS/TABLA_SQL), db.ts +withTransaction/isUniqueViolation, repository.ts
+        +actualizarProducto/crearProducto/fetchForRefresh, cards_ficha.ts +refrescarCard,
+        cards_inmuebles.ts +coerceCambios/actualizarInmueble/crearInmueble/refrescarInmueble
+        (inmueble closed list = ALLOC_ENUM_INMUEBLE), index.ts registers the 4 write tools
+        (actualizar_producto, crear_producto, actualizar_inmueble, crear_inmueble) returning
+        {ok, aplicados|code, card, mensaje}. tsc exit 0; deployed (Version 2d43b867).
+        VERIFIED LIVE: actualizar_producto on BD-00261 (product 258/series 273/admin 428) —
+        currency "Dolares"→canonical "dólares" (ok, aplicados 1, card refreshed intact, no
+        data change); geographic_focus "Narnia | 50" rejected (ok=false, rollback, nothing
+        written). NOT live-verified (would insert persistent prod rows, no un-create tool):
+        crear_producto, crear_inmueble, actualizar_inmueble — parity-ported + tsc-clean,
+        share the validated coerce path with the verified actualizar. Offer live-create test.
+        OPEN (Hyperdrive cache): verified that caching is ON by default (max_age 60s) and is
+        NOT invalidated on write, so a 2nd edit of the same row within 60s can read a stale
+        card via refrescar. Fix is config-level (disable caching on config
+        da5d45ddfa224b289ff34a6dc00b7c96, or a 2nd no-cache config) — pending user decision.
 - [ ] S4 LLM: llm_search via Anthropic API fetch (secret).
 - [ ] S5 Prod: auth, custom domain, wrangler deploy, connector config for Claude; docs.
 

@@ -26,3 +26,24 @@ export async function withClient<T>(fn: (client: Client) => Promise<T>): Promise
     await client.end().catch(() => {});
   }
 }
+
+/**
+ * Run `fn` inside a BEGIN/COMMIT transaction on an already-connected client.
+ * Rolls back and rethrows on any error (the caller decides whether to retry).
+ */
+export async function withTransaction<T>(client: Client, fn: () => Promise<T>): Promise<T> {
+  await client.query("BEGIN");
+  try {
+    const result = await fn();
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  }
+}
+
+/** True for a Postgres unique-violation (SQLSTATE 23505), e.g. a code collision. */
+export function isUniqueViolation(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === "23505";
+}

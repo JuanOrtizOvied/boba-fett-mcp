@@ -2,7 +2,8 @@
 // objects. All queries are parameterized ($1, $2, ...) — never string-interpolated —
 // and exclude soft-deleted rows (is_deleted = false).
 import type { Client } from "pg";
-import { withClient } from "./db";
+import { withClient, withTransaction, isUniqueViolation } from "./db";
+import { FIELDS, TABLA_SQL, coerce, validarAllocEnum, validarTextEnum, CoercionError } from "./fields";
 
 export interface Allocation {
   name: string;
@@ -310,6 +311,219 @@ export async function loadByCodes(codes: string[]): Promise<Map<string, LoadedPr
       out.get(a.product_code as string)?.admin.push(a);
     }
     return out;
+  });
+}
+
+// ------------------------------------------------------------------- writes
+// (port of editar.py actualizar_producto / crear_producto + the refresh read)
+
+type PorTabla = { product: Record<string, unknown>; series: Record<string, unknown>; admin: Record<string, unknown> };
+
+export interface WriteResult {
+  ok: boolean;
+  code: string | null;
+  aplicados: number;
+  errores: string[];
+}
+
+export interface CreateResult {
+  ok: boolean;
+  code: string | null;
+  ids: { product: number; series: number | null; admin: number | null } | null;
+  errores: string[];
+}
+
+/** Validate + coerce `cambios` into per-table column maps. Collects every error
+ * (nothing is written if any field fails). Mirrors editar.py's per-key loop. */
+function prepararCambios(cambios: Record<string, unknown>, requireRow: boolean, ids: Record<string, number | null>): {
+  porTabla: PorTabla;
+  errores: string[];
+} {
+  const porTabla: PorTabla = { product: {}, series: {}, admin: {} };
+  const errores: string[] = [];
+  for (const [key, value] of Object.entries(cambios ?? {})) {
+    const campo = FIELDS[key];
+    if (!campo) {
+      errores.push(`campo no editable: ${key}`);
+      continue;
+    }
+    if (requireRow && ids[campo.table] == null) {
+      errores.push(`no hay fila de ${campo.table} para editar '${key}'`);
+      continue;
+    }
+    let v: unknown;
+    try {
+      v = coerce(campo.kind, value);
+    } catch (err) {
+      const msg = err instanceof CoercionError ? err.message : String(err);
+      errores.push(`${campo.label}: ${msg}`);
+      continue;
+    }
+    let enumErr: string | null = null;
+    if (campo.kind === "alloc") {
+      enumErr = validarAllocEnum(campo.column, v);
+    } else if (campo.kind === "text") {
+      const [cv, err] = validarTextEnum(campo.column, v);
+      v = cv;
+      enumErr = err;
+    }
+    if (enumErr) {
+      errores.push(`${campo.label}: ${enumErr}`);
+      continue;
+    }
+    // On create, drop empty values so NOT-NULL/defaults behave; keep on update.
+    if (requireRow || (v !== null && v !== "[]")) {
+      (porTabla[campo.table as keyof PorTabla] as Record<string, unknown>)[campo.column] = v;
+    }
+  }
+  return { porTabla, errores };
+}
+
+/** Validate + persist field edits (port of editar.actualizar_producto). */
+export async function actualizarProducto(
+  productId: number,
+  seriesId: number | null,
+  adminId: number | null,
+  cambios: Record<string, unknown>,
+): Promise<WriteResult> {
+  const ids: Record<string, number | null> = { product: productId, series: seriesId, admin: adminId };
+  const { porTabla, errores } = prepararCambios(cambios, true, ids);
+  if (errores.length) return { ok: false, code: null, aplicados: 0, errores };
+
+  return withClient(async (client: Client) => {
+    try {
+      return await withTransaction(client, async () => {
+        let aplicados = 0;
+        const fallos: string[] = [];
+        for (const tabla of ["product", "series", "admin"] as const) {
+          const columnas = porTabla[tabla];
+          const cols = Object.keys(columnas);
+          if (cols.length === 0) continue;
+          const sets = cols.map((c, i) => `${c} = $${i + 2}`).join(", ");
+          const sql = `UPDATE ${TABLA_SQL[tabla]} SET ${sets} WHERE id = $1 AND is_deleted = false`;
+          const res = await client.query(sql, [ids[tabla], ...cols.map((c) => columnas[c])]);
+          if (res.rowCount === 0) fallos.push(`fila de ${tabla} no encontrada o eliminada`);
+          else aplicados += cols.length;
+        }
+        if (fallos.length) {
+          // Abort the whole edit: throw so withTransaction rolls back.
+          throw new RollbackError(fallos);
+        }
+        const prow = await client.query("SELECT code FROM catalog_product WHERE id = $1", [productId]);
+        const code = (prow.rows[0] as Row | undefined)?.code as string | undefined;
+        return { ok: true, code: code ?? null, aplicados, errores: [] as string[] };
+      });
+    } catch (err) {
+      if (err instanceof RollbackError) {
+        return { ok: false, code: null, aplicados: 0, errores: err.errores };
+      }
+      throw err;
+    }
+  });
+}
+
+class RollbackError extends Error {
+  constructor(public errores: string[]) {
+    super("rollback");
+  }
+}
+
+async function nextCode(client: Client): Promise<string> {
+  const res = await client.query(
+    "SELECT COALESCE(MAX((regexp_replace(code, '\\D', '', 'g'))::int), 0) + 1 AS n " +
+      "FROM catalog_product WHERE code ~ '^BD-[0-9]+$'",
+  );
+  const n = Number((res.rows[0] as Row).n);
+  return `BD-${String(n).padStart(5, "0")}`;
+}
+
+async function insert(client: Client, table: string, cols: Record<string, unknown>): Promise<number> {
+  const keys = Object.keys(cols);
+  const placeholders = keys.map((_, i) => `$${i + 1}`).join(", ");
+  const sql = `INSERT INTO ${table} (${keys.join(", ")}) VALUES (${placeholders}) RETURNING id`;
+  const res = await client.query(sql, keys.map((k) => cols[k]));
+  return (res.rows[0] as Row).id as number;
+}
+
+/** Insert a NEW product with autogenerated code (port of editar.crear_producto). */
+export async function crearProducto(cambios: Record<string, unknown>): Promise<CreateResult> {
+  const { porTabla, errores } = prepararCambios(cambios, false, {});
+  if (!porTabla.product.name) errores.push("El nombre del producto es obligatorio");
+  if (errores.length) return { ok: false, code: null, ids: null, errores };
+
+  return withClient(async (client: Client) => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        return await withTransaction(client, async () => {
+          const code = await nextCode(client);
+          const pid = await insert(client, "catalog_product", { code, ...porTabla.product });
+          let sid: number | null = null;
+          let aid: number | null = null;
+          if (Object.keys(porTabla.series).length || Object.keys(porTabla.admin).length) {
+            const sname = (porTabla.series.series as string | undefined) || "-";
+            delete porTabla.series.series;
+            sid = await insert(client, "catalog_product_series", {
+              product_code: code,
+              series: sname,
+              ...porTabla.series,
+            });
+            if (Object.keys(porTabla.admin).length) {
+              const adminName = (porTabla.admin.administrator as string | undefined) || "-";
+              delete porTabla.admin.administrator;
+              aid = await insert(client, "catalog_product_series_admin", {
+                product_code: code,
+                series: sname,
+                administrator: adminName,
+                ...porTabla.admin,
+              });
+            }
+          }
+          return { ok: true, code, errores: [] as string[], ids: { product: pid, series: sid, admin: aid } };
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) continue;
+        throw err;
+      }
+    }
+    return { ok: false, code: null, ids: null, errores: ["no se pudo asignar un código único, reintentá"] };
+  });
+}
+
+/** Fetch the live product/series/admin rows for one card (used by refrescarCard). */
+export async function fetchForRefresh(
+  productId: number,
+  seriesId: number | null,
+  adminId: number | null,
+): Promise<{ prod: Row; serie: Row | null; arow: Row | null } | null> {
+  return withClient(async (client: Client) => {
+    const p = await client.query(
+      `SELECT id, code, name, ticker_isin, manager, currency, investment_horizon,
+              asset_class, geographic_focus, underlying
+       FROM catalog_product WHERE id = $1 AND is_deleted = false`,
+      [productId],
+    );
+    const prod = p.rows[0] as Row | undefined;
+    if (!prod) return null;
+    let serie: Row | null = null;
+    if (seriesId != null) {
+      const s = await client.query(
+        `SELECT id, series, management_fee_ter, return_min, return_max, flows_min, flows_max
+         FROM catalog_product_series WHERE id = $1 AND is_deleted = false`,
+        [seriesId],
+      );
+      serie = (s.rows[0] as Row | undefined) ?? null;
+    }
+    let arow: Row | null = null;
+    if (adminId != null) {
+      const a = await client.query(
+        `SELECT id, series, administrator, custody_fee, buy_commission, sell_commission,
+                billing_currency, minimum_usd, min_commission_usd
+         FROM catalog_product_series_admin WHERE id = $1 AND is_deleted = false`,
+        [adminId],
+      );
+      arow = (a.rows[0] as Row | undefined) ?? null;
+    }
+    return { prod, serie, arow };
   });
 }
 

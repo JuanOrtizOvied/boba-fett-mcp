@@ -9,10 +9,19 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 
-import { findProducts, opcionesAlloc } from "./repository";
-import { construirCards, ItemBDSchema, ProductoWebSchema, type Card } from "./cards_ficha";
+import { findProducts, opcionesAlloc, actualizarProducto, crearProducto } from "./repository";
+import {
+  construirCards,
+  refrescarCard,
+  ItemBDSchema,
+  ProductoWebSchema,
+  type Card,
+} from "./cards_ficha";
 import {
   construirCardsInmuebles,
+  actualizarInmueble,
+  crearInmueble,
+  refrescarInmueble,
   ItemInmuebleSchema,
   opcionesAllocInmuebles,
 } from "./cards_inmuebles";
@@ -99,6 +108,109 @@ function createServer(): McpServer {
         content: [{ type: "text", text: resumen }],
         structuredContent: { titulo, total_usd: total, cards, opciones },
       };
+    },
+  );
+
+  // --- Write tools (S3). Plain tools (no UI resource): the card UI calls them and
+  // swaps in the returned card. They validate against the whitelist, coerce by kind,
+  // and write parameterized SQL guarded by is_deleted = false.
+  const cambiosSchema = z
+    .record(z.string(), z.any())
+    .describe("Mapa campo->valor (forma de la UI). Sólo claves de `campos` de la card; el código NO es editable.");
+
+  server.registerTool(
+    "actualizar_producto",
+    {
+      description:
+        "Guarda ediciones de una card del catálogo (Postgres). Valida whitelist, convierte por " +
+        "tipo y escribe por id con guard is_deleted=false. Devuelve {ok, aplicados, card, mensaje}.",
+      inputSchema: {
+        product_id: z.number().int(),
+        cambios: cambiosSchema,
+        series_id: z.number().int().nullish(),
+        admin_id: z.number().int().nullish(),
+        valor_usd: z.number().nullish(),
+      },
+    },
+    async ({ product_id, cambios, series_id, admin_id, valor_usd }) => {
+      const res = await actualizarProducto(product_id, series_id ?? null, admin_id ?? null, cambios);
+      if (!res.ok) {
+        const mensaje = "No se guardó: " + res.errores.join("; ");
+        return { content: [{ type: "text", text: mensaje }], structuredContent: { ok: false, aplicados: 0, card: null, mensaje } };
+      }
+      const card = await refrescarCard(product_id, series_id ?? null, admin_id ?? null, valor_usd ?? null);
+      const mensaje = `${res.aplicados} campo(s) actualizado(s).`;
+      return { content: [{ type: "text", text: mensaje }], structuredContent: { ok: true, aplicados: res.aplicados, card, mensaje } };
+    },
+  );
+
+  server.registerTool(
+    "crear_producto",
+    {
+      description:
+        "Crea un producto NUEVO en el catálogo (INSERT) desde una card web. `name` es obligatorio; " +
+        "el código se autogenera (BD-xxxxx). Devuelve {ok, code, card, mensaje}.",
+      inputSchema: {
+        cambios: cambiosSchema,
+        valor_usd: z.number().nullish(),
+      },
+    },
+    async ({ cambios, valor_usd }) => {
+      const res = await crearProducto(cambios);
+      if (!res.ok || !res.ids) {
+        const mensaje = "No se creó: " + res.errores.join("; ");
+        return { content: [{ type: "text", text: mensaje }], structuredContent: { ok: false, code: null, card: null, mensaje } };
+      }
+      const card = await refrescarCard(res.ids.product, res.ids.series, res.ids.admin, valor_usd ?? null);
+      const mensaje = `Producto creado: ${res.code}.`;
+      return { content: [{ type: "text", text: mensaje }], structuredContent: { ok: true, code: res.code, card, mensaje } };
+    },
+  );
+
+  server.registerTool(
+    "actualizar_inmueble",
+    {
+      description:
+        "Guarda ediciones de una card de inmueble en property_holding (Postgres). Valida whitelist, " +
+        "convierte por tipo, escribe por id con is_deleted=false y updated_at=now(). Devuelve {ok, aplicados, card, mensaje}.",
+      inputSchema: {
+        holding_id: z.number().int(),
+        cambios: cambiosSchema,
+        valor_usd: z.number().nullish(),
+      },
+    },
+    async ({ holding_id, cambios, valor_usd }) => {
+      const res = await actualizarInmueble(holding_id, cambios);
+      if (!res.ok) {
+        const mensaje = "No se guardó: " + res.errores.join("; ");
+        return { content: [{ type: "text", text: mensaje }], structuredContent: { ok: false, aplicados: 0, card: null, mensaje } };
+      }
+      const card = await refrescarInmueble(holding_id, valor_usd ?? null);
+      const mensaje = `${res.aplicados} campo(s) actualizado(s).`;
+      return { content: [{ type: "text", text: mensaje }], structuredContent: { ok: true, aplicados: res.aplicados, card, mensaje } };
+    },
+  );
+
+  server.registerTool(
+    "crear_inmueble",
+    {
+      description:
+        "Crea un inmueble NUEVO en property_holding (INSERT) desde una card. `name` y `client` son " +
+        "obligatorios; el código se autogenera (INM-xxxxx). Devuelve {ok, code, card, mensaje}.",
+      inputSchema: {
+        cambios: cambiosSchema,
+        valor_usd: z.number().nullish(),
+      },
+    },
+    async ({ cambios, valor_usd }) => {
+      const res = await crearInmueble(cambios);
+      if (!res.ok || !res.ids) {
+        const mensaje = "No se creó: " + res.errores.join("; ");
+        return { content: [{ type: "text", text: mensaje }], structuredContent: { ok: false, code: null, card: null, mensaje } };
+      }
+      const card = await refrescarInmueble(res.ids.holding, valor_usd ?? null);
+      const mensaje = `Inmueble creado: ${res.code}.`;
+      return { content: [{ type: "text", text: mensaje }], structuredContent: { ok: true, code: res.code, card, mensaje } };
     },
   );
 
