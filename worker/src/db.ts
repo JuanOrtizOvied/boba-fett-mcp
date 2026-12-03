@@ -8,6 +8,10 @@ import { env } from "cloudflare:workers";
 // Bindings available to the Worker. Mirror this in wrangler.jsonc.
 export interface WorkerEnv {
   HYPERDRIVE: Hyperdrive;
+  // Secret (wrangler secret put) used by buscar_producto; absent until configured.
+  ANTHROPIC_API_KEY?: string;
+  // Optional override; defaults to claude-haiku-5-5 (cheap classifier).
+  ANTHROPIC_MODEL?: string;
 }
 
 const bindings = env as unknown as WorkerEnv;

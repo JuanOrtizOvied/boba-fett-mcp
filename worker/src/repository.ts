@@ -253,6 +253,50 @@ export async function getProduct(code: string): Promise<ProductDetail | null> {
   });
 }
 
+// Compact product record for the LLM search catalog (port of CatalogItem).
+export interface CatalogItem {
+  productoId: number;
+  code: string;
+  nombre: string;
+  manager: string | null;
+  currency: string | null;
+  investmentHorizon: string | null;
+  assetClass: string[];
+  series: string[];
+  administradores: string[];
+}
+
+/** Every active product with its series + administrators aggregated, one row each
+ * (port of fetch_catalog). Builds the compact catalog the LLM reasons over. */
+export async function fetchCatalog(): Promise<CatalogItem[]> {
+  return withClient(async (client: Client) => {
+    const res = await client.query(`
+      SELECT
+          p.id, p.code, p.name, p.manager, p.currency, p.investment_horizon, p.asset_class,
+          COALESCE(array_agg(DISTINCT s.series)
+                   FILTER (WHERE s.series IS NOT NULL AND s.series <> '-'), '{}') AS series,
+          COALESCE(array_agg(DISTINCT a.administrator)
+                   FILTER (WHERE a.administrator IS NOT NULL), '{}') AS administrators
+      FROM catalog_product p
+      LEFT JOIN catalog_product_series s ON s.product_code = p.code AND s.is_deleted = false
+      LEFT JOIN catalog_product_series_admin a ON a.product_code = p.code AND a.is_deleted = false
+      WHERE p.is_deleted = false
+      GROUP BY p.id, p.code, p.name, p.manager, p.currency, p.investment_horizon, p.asset_class
+      ORDER BY p.name`);
+    return (res.rows as Row[]).map((r) => ({
+      productoId: r.id as number,
+      code: r.code as string,
+      nombre: r.name as string,
+      manager: (r.manager as string | null) ?? null,
+      currency: (r.currency as string | null) ?? null,
+      investmentHorizon: (r.investment_horizon as string | null) ?? null,
+      assetClass: parseAllocations(r.asset_class).map((a) => a.name).filter(Boolean),
+      series: (r.series as string[] | null) ?? [],
+      administradores: (r.administrators as string[] | null) ?? [],
+    }));
+  });
+}
+
 // ---------------------------------------------------------------- card builders
 
 export type Row = Record<string, unknown>;

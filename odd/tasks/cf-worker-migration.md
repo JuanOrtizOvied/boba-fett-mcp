@@ -124,9 +124,19 @@ the Python server behind a named tunnel (route A).
           clase correct), nonexistent -> requiere_web. NOTE: fuzzy similitud can exceed 100
           (score + 0.3 manager + 0.1 currency bonuses, round(score*100)) — faithful to
           Python (no clamp); not a regression. find_products + get_product also verified.
-    - [ ] S4b (LLM): buscar_producto via Anthropic API fetch from the Worker. Needs
-          repository.fetchCatalog port + an ANTHROPIC_API_KEY Worker secret
-          (`wrangler secret put ANTHROPIC_API_KEY`). BLOCKED on the user providing the key.
+    - [x] S4b (DONE, verified live): repository.fetchCatalog port (array_agg series+admins);
+          llm_search.ts (port of llm_search.py) — buscarProducto(texto, topK) reads the
+          catalog, calls the Anthropic REST API via fetch (POST /v1/messages, x-api-key +
+          anthropic-version 2026-10-21, model claude-haiku-5-5 default / ANTHROPIC_MODEL
+          override, output_config.effort low, system[instructions + catalog with
+          cache_control ephemeral]), parses the JSON array (code-fence tolerant), validates
+          ids against the catalog (no hallucinations), enriches top_k via getProduct +
+          detailToJson. index.ts registers buscar_producto. db.ts WorkerEnv +ANTHROPIC_API_KEY
+          /ANTHROPIC_MODEL. User set the secret (wrangler secret put ANTHROPIC_API_KEY).
+          tsc exit 0; deployed (Version ac09c3ef). VERIFIED LIVE: "fondo d fondos sabi"
+          (typos) -> BD-00261 (0.9) + BD-00358 (0.88) with reasoning, ids verified, detail
+          from DB. Graceful fallbacks for empty query / missing key / API error / bad JSON.
+  S4 COMPLETE. Worker tool surface now matches the Python server.
 - [ ] S5 Prod: auth, custom domain, wrangler deploy, connector config for Claude; docs.
 
 ## S0 progress (2026-12-02)

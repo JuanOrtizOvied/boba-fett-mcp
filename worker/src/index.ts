@@ -16,6 +16,7 @@ import {
   summaryToJson,
   detailToJson,
 } from "./matching";
+import { buscarProducto } from "./llm_search";
 import {
   construirCards,
   refrescarCard,
@@ -107,6 +108,28 @@ function createServer(): McpServer {
         content: [{ type: "text", text: `${detail.code} · ${detail.name}` }],
         structuredContent: { producto: detailToJson(detail) },
       };
+    },
+  );
+
+  // LLM-assisted search over the whole catalog (calls the Anthropic API). Returns
+  // validated matches (ids verified against the catalog, detail rebuilt from the DB).
+  server.registerTool(
+    "buscar_producto",
+    {
+      description:
+        "Busca productos con razonamiento de un LLM sobre el catálogo completo. Devuelve " +
+        "coincidencias validadas (ids verificados contra el catálogo, sin productos inventados) " +
+        "con score y razón. Si ninguno es apropiado, devuelve una lista vacía con un mensaje claro.",
+      inputSchema: {
+        texto: z
+          .string()
+          .describe("Texto libre a buscar; puede tener errores, sinónimos, abreviaturas, o referirse a una serie o administrador."),
+        top_k: z.number().int().min(1).max(10).default(3),
+      },
+    },
+    async ({ texto, top_k }) => {
+      const res = await buscarProducto(texto, top_k);
+      return { content: [{ type: "text", text: res.mensaje }], structuredContent: res };
     },
   );
 
