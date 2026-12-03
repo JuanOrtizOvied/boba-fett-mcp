@@ -77,7 +77,7 @@ const MONEDA_BD: Record<string, string> = {
   usd: "dólares", "us$": "dólares", $: "dólares", dollars: "dólares",
 };
 
-function monedaBd(moneda: string | null | undefined): string | null {
+export function monedaBd(moneda: string | null | undefined): string | null {
   if (!moneda) return null;
   return MONEDA_BD[moneda.trim().toLowerCase()] ?? null;
 }
@@ -182,7 +182,7 @@ function orFalsy(a: string | null, b: string | null | undefined): string | null 
 
 export type Card = Record<string, unknown>;
 
-function cardDesdeBd(
+export function cardDesdeBd(
   prod: Row,
   serie: Row | null,
   arow: Row | null,

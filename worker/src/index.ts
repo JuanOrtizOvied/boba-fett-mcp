@@ -9,7 +9,13 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 
-import { findProducts, opcionesAlloc, actualizarProducto, crearProducto } from "./repository";
+import { findProducts, getProduct, opcionesAlloc, actualizarProducto, crearProducto } from "./repository";
+import {
+  ItemFichaSchema,
+  buscarProductosFicha,
+  summaryToJson,
+  detailToJson,
+} from "./matching";
 import {
   construirCards,
   refrescarCard,
@@ -47,21 +53,80 @@ const UI_URI = `ui://fichas/cards.${contentHash(cardsHtml)}.html`;
 function createServer(): McpServer {
   const server = new McpServer({ name: "Boba Fett MCP (Worker)", version: "0.1.0" });
 
-  // S1 smoke tool: proves Hyperdrive/Postgres connectivity + ported fuzzy search.
+  // --- General search tools (port of find_products / get_product).
   server.registerTool(
-    "buscar_catalogo",
+    "find_products",
     {
-      description: "Fuzzy-search the product catalog via Hyperdrive/Postgres.",
-      inputSchema: { query: z.string().describe("Product name or fragment to search for.") },
+      description:
+        "Search investment products in the catalog (fuzzy on name/manager/code, accent-, " +
+        "order- and typo-tolerant). All filters are optional.",
+      inputSchema: {
+        query: z.string().nullish().describe("Free text matched by fuzzy similarity; paste a full label and the closest rank first."),
+        manager: z.string().nullish().describe("Filter by fund manager, e.g. 'BBVA'."),
+        currency: z.string().nullish().describe("Filter by currency: 'dólares' or 'soles'."),
+        asset_class: z.string().nullish().describe("Filter by asset class name/slug."),
+        investment_horizon: z.string().nullish().describe("Filter by horizon, e.g. 'Corto plazo'."),
+        limit: z.number().int().min(1).max(100).default(20),
+        min_similarity: z.number().min(0).max(1).default(0.4),
+      },
     },
-    async ({ query }) => {
-      const results = await findProducts({ query, limit: 5 });
+    async ({ query, manager, currency, asset_class, investment_horizon, limit, min_similarity }) => {
+      const results = await findProducts({
+        query,
+        manager,
+        currency,
+        assetClass: asset_class,
+        investmentHorizon: investment_horizon,
+        limit,
+        minSimilarity: min_similarity,
+      });
+      const productos = results.map(summaryToJson);
       const lines = results.map((p) => `- ${p.code} · ${p.name}`).join("\n");
       return {
-        content: [
-          { type: "text", text: `Encontrados ${results.length}:\n${lines || "(sin resultados)"}` },
-        ],
+        content: [{ type: "text", text: `Encontrados ${results.length}:\n${lines || "(sin resultados)"}` }],
+        structuredContent: { productos },
       };
+    },
+  );
+
+  server.registerTool(
+    "get_product",
+    {
+      description: "Get full detail for one product: series fees/returns and admin commissions.",
+      inputSchema: { code: z.string().describe("Product code, e.g. 'BD-00314'.") },
+    },
+    async ({ code }) => {
+      const detail = await getProduct(code);
+      if (!detail) {
+        return {
+          content: [{ type: "text", text: `No existe el producto ${code}.` }],
+          structuredContent: { producto: null },
+        };
+      }
+      return {
+        content: [{ type: "text", text: `${detail.code} · ${detail.name}` }],
+        structuredContent: { producto: detailToJson(detail) },
+      };
+    },
+  );
+
+  // Batch ficha matcher: search every financial row of a ficha patrimonial in one
+  // call (by code, else fuzzy). Returns, per row, the BD match + whether web is needed.
+  server.registerTool(
+    "buscar_productos_ficha",
+    {
+      description:
+        "Busca en la base TODOS los productos financieros de una ficha patrimonial en UNA sola " +
+        "llamada. Por item: por código BD-xxxxx si viene, si no separa 'Administrador – Producto', " +
+        "quita la clase '(A)' y busca por similitud (pg_trgm). Devuelve, por item, si se encontró, " +
+        "los faltantes y requiere_web=true cuando Claude debe completarlo con búsqueda web.",
+      inputSchema: { items: z.array(ItemFichaSchema).default([]) },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ items }) => {
+      const res = await buscarProductosFicha(items);
+      const resumen = `${res.encontrados}/${res.total} encontrados; ${(res.requieren_web as string[]).length} requieren web.`;
+      return { content: [{ type: "text", text: resumen }], structuredContent: res };
     },
   );
 

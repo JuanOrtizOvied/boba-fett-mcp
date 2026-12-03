@@ -111,7 +111,22 @@ the Python server behind a named tunnel (route A).
         da5d45ddfa224b289ff34a6dc00b7c96 (`wrangler hyperdrive update --caching-disabled`,
         modified 2026-12-03). Read-backs are now always fresh; negligible cost (low-volume
         internal tool). Reconsider a per-config cache split only if read volume grows (S5).
-- [ ] S4 LLM: llm_search via Anthropic API fetch (secret).
+- [~] S4 Search/matching tools. Sub-sliced S4a (ficha matching, no external dep) /
+        S4b (LLM search, needs a Worker secret).
+    - [x] S4a (DONE, verified live): matching.ts (port of ficha.py matching — ItemFicha
+          schema, separar() manager/producto/clase, elegirSerie() by class/currency,
+          SQL_BY_CODE/FUZZY/SERIES/ADMIN, buscarUno/buscarProductosFicha; + summaryToJson/
+          detailToJson snake_case mappers). index.ts replaces the S1 buscar_catalogo smoke
+          tool with find_products, get_product, buscar_productos_ficha (readOnlyHint).
+          cards_ficha.ts exports cardDesdeBd + monedaBd. tsc exit 0; deployed (Version
+          e8c14c9e). VERIFIED LIVE: buscar_productos_ficha on 3 rows — por_codigo match
+          (sim 100), free-text "Sabbi - Fondo de fondos (A)" split+fuzzy match (admin/prod/
+          clase correct), nonexistent -> requiere_web. NOTE: fuzzy similitud can exceed 100
+          (score + 0.3 manager + 0.1 currency bonuses, round(score*100)) — faithful to
+          Python (no clamp); not a regression. find_products + get_product also verified.
+    - [ ] S4b (LLM): buscar_producto via Anthropic API fetch from the Worker. Needs
+          repository.fetchCatalog port + an ANTHROPIC_API_KEY Worker secret
+          (`wrangler secret put ANTHROPIC_API_KEY`). BLOCKED on the user providing the key.
 - [ ] S5 Prod: auth, custom domain, wrangler deploy, connector config for Claude; docs.
 
 ## S0 progress (2026-12-02)
