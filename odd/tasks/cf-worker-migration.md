@@ -105,10 +105,12 @@ the Python server behind a named tunnel (route A).
         written). NOT live-verified (would insert persistent prod rows, no un-create tool):
         crear_producto, crear_inmueble, actualizar_inmueble — parity-ported + tsc-clean,
         share the validated coerce path with the verified actualizar. Offer live-create test.
-        OPEN (Hyperdrive cache): verified that caching is ON by default (max_age 60s) and is
-        NOT invalidated on write, so a 2nd edit of the same row within 60s can read a stale
-        card via refrescar. Fix is config-level (disable caching on config
-        da5d45ddfa224b289ff34a6dc00b7c96, or a 2nd no-cache config) — pending user decision.
+        RESOLVED (Hyperdrive cache): caching is ON by default (max_age 60s) and is NOT
+        invalidated on write, so a 2nd edit of the same row within 60s could read a stale
+        card via refrescar. User chose to disable caching on config
+        da5d45ddfa224b289ff34a6dc00b7c96 (`wrangler hyperdrive update --caching-disabled`,
+        modified 2026-12-03). Read-backs are now always fresh; negligible cost (low-volume
+        internal tool). Reconsider a per-config cache split only if read volume grows (S5).
 - [ ] S4 LLM: llm_search via Anthropic API fetch (secret).
 - [ ] S5 Prod: auth, custom domain, wrangler deploy, connector config for Claude; docs.
 
