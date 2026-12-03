@@ -137,7 +137,18 @@ the Python server behind a named tunnel (route A).
           (typos) -> BD-00261 (0.9) + BD-00358 (0.88) with reasoning, ids verified, detail
           from DB. Graceful fallbacks for empty query / missing key / API error / bad JSON.
   S4 COMPLETE. Worker tool surface now matches the Python server.
-- [ ] S5 Prod: auth, custom domain, wrangler deploy, connector config for Claude; docs.
+- [~] S5 Prod: auth (DEFERRED by user — authless for now, risk acknowledged: the public
+        /mcp URL exposes the catalog + Anthropic key), custom domain (optional, not set up),
+        connector config + docs.
+    - [x] Parity fix: Worker McpServer now advertises `instructions` (port of server.py
+          _INSTRUCCIONES, the ficha workflow) + serverInfo name "boba-fett-mcp". Verified
+          live on initialize (4206 chars). Deployed Version 023dfc65.
+    - [x] Docs: worker/README.md (endpoint, how to connect in claude.ai, tool table,
+          bindings/secrets, dev/deploy, architecture, authless caveat).
+    - [ ] Auth (bearer/OAuth) — deferred by user decision.
+    - [ ] Custom domain — optional, needs a domain the user controls.
+    - [ ] User visual confirm: connect the Worker in claude.ai and call mostrar_fichas to
+          see the cards render (pending since S2).
 
 ## S0 progress (2026-12-02)
 Scaffold created under `worker/` (package.json, wrangler.jsonc, tsconfig.json,

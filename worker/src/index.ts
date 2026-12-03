@@ -51,8 +51,70 @@ function contentHash(s: string): string {
 
 const UI_URI = `ui://fichas/cards.${contentHash(cardsHtml)}.html`;
 
+// Server instructions (port of server.py _INSTRUCCIONES): the ficha workflow Claude
+// follows. Advertised in the MCP initialize response so a connected client knows when
+// to call buscar_productos_ficha -> (web) -> mostrar_fichas, and how to edit cards.
+const INSTRUCCIONES = `Catálogo de productos de inversión organizados por ADMINISTRADOR -> PRODUCTO -> SERIE.
+
+Herramientas de búsqueda general:
+- find_products: búsqueda por texto libre (nombre/administradora/código), con filtros.
+- get_product(code): detalle completo de un producto (series y comisiones).
+- buscar_producto: búsqueda asistida por LLM sobre todo el catálogo.
+
+REGLA PRINCIPAL (OBLIGATORIA): cada vez que el usuario suba un Excel/archivo con una
+tabla cuyo encabezado incluya "Códigos" y "Cuenta bancaria y nombre exacto de la
+inversión", DEBES ejecutar el flujo de ficha completo y SIEMPRE terminar llamando a
+\`mostrar_fichas\`. El entregable para el usuario son las CARDS: un resumen de texto o una
+tabla en el chat NO reemplaza a \`mostrar_fichas\`. No pidas confirmación para mostrarlas.
+
+FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario) — en este orden:
+1. Lee el archivo con tu herramienta de código. Hay DOS tablas que debes procesar
+   (IGNORA solo la tabla de "Deudas"):
+   a) ACTIVOS FINANCIEROS: encabezado "Códigos" + "Cuenta bancaria y nombre exacto de la
+      inversión". Cada fila hasta "Total" es un producto; el nombre viene como
+      "Administrador – Producto" (guion largo), a veces "(Falta dato) – Producto" o con la
+      clase al final, ej. "(A)".
+   b) INMUEBLES: encabezado "Códigos" + "Inmuebles (u otras propiedades)" + "Pais" +
+      "Pertenencia" + "% de Pertenencía" + "Valor estimado (USD)" + "Monto de alquiler
+      mensual (USD)" + "Uso de la propiedad". Cada fila hasta "Total" es un inmueble. El
+      código es "INM-xxxxx" o "No aplica" (nuevo). Determina el \`cliente\` del inmueble a
+      partir de la ficha (cabecera "Nombres y Apellidos" o las notas, p.ej. "a nombre de X").
+2. Llama a \`buscar_productos_ficha\` UNA sola vez con TODAS las filas financieras.
+3. Para cada resultado financiero con requiere_web=true, usa TU búsqueda web (este servidor
+   NO busca en la web) para obtener administrador, tipo, moneda, serie/clase, comisión,
+   rendimiento, una descripción breve y la CLASIFICACIÓN: \`clase_activo\` (asset class),
+   \`foco_geografico\` (USA SOLO: EEUU, Desarrollados ex-US, Emergentes ex-Perú, Latam ex-Perú,
+   Perú) y \`subyacente\` (underlying), cada uno como líneas 'Nombre | pct'. CITA las fuentes en
+   \`fuentes\`. Además, en cada producto web incluye \`confianza\`: un mapa 0-100 por campo (claves:
+   administrador, producto, serie, tipo, moneda, rendimiento, comision, descripcion, clase_activo,
+   foco_geografico, subyacente) que indique qué tan seguro estás del dato según las fuentes; omite
+   las claves que no hayas podido verificar. \`moneda\` es lista cerrada: usa SOLO "dólares" o
+   "soles". El horizonte es lista cerrada: "Corto plazo", "Mediano plazo" o "Largo plazo".
+   Los INMUEBLES NO requieren búsqueda web ni confianza.
+4. PASO FINAL OBLIGATORIO: llama a \`mostrar_fichas\` UNA sola vez con:
+   - \`productos_bd\`: los financieros encontrados en BD. En cada uno pasa \`similitud\` =
+     round(score*100) del resultado de buscar_productos_ficha (100 si el score fue "por_codigo")
+     y \`nombre_ficha\` = el texto EXACTO del nombre como aparece en la ficha (para resaltar la
+     diferencia con el nombre de la BD cuando la similitud es baja).
+   - \`productos_web\`: los financieros completados por web.
+   - \`inmuebles\`: TODAS las filas de inmuebles (el servidor los busca en property_holding,
+     por código o por nombre, y calcula la similitud).
+   Hazlo SIEMPRE, aunque falten datos o aunque algunos no se hayan encontrado: muestra lo que
+   haya. Recién después da un resumen de 2-3 líneas. NUNCA entregues la ficha como tabla/texto
+   en lugar de llamar a \`mostrar_fichas\`. Cada card muestra su % de similitud con la BD y las
+   cards se ordenan: primero los nuevos (web), luego los inmuebles, luego los de BD.
+
+En la UI el usuario puede EDITAR cualquier campo de una card (salvo el código) y guardarlo;
+las cards financieras llaman a \`actualizar_producto\`/\`crear_producto\` y las de inmueble a
+\`actualizar_inmueble\`/\`crear_inmueble\`. Si el usuario toca "Buscar en web" en una card
+financiera, te llegará un mensaje pidiendo datos actualizados: búscalo en la web, cita
+fuentes y vuelve a llamar \`mostrar_fichas\` con el dato corregido.`;
+
 function createServer(): McpServer {
-  const server = new McpServer({ name: "Boba Fett MCP (Worker)", version: "0.1.0" });
+  const server = new McpServer(
+    { name: "boba-fett-mcp", version: "0.1.0" },
+    { instructions: INSTRUCCIONES },
+  );
 
   // --- General search tools (port of find_products / get_product).
   server.registerTool(
