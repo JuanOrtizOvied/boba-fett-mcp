@@ -64,7 +64,9 @@ _SERIE = [
     Campo("maturity_date", "Fecha de vencimiento", "series", "maturity_date", "date"),
 ]
 _ADMIN = [
-    Campo("administrator", "Custodio", "admin", "administrator", "text"),
+    # 'administrator' (nombre del custodio) NO está en la lista de campos pedida para
+    # la sección ADMINISTRADOR, por eso no se muestra ni se edita. Las filas admin se
+    # siguen guardando con administrator="-" por defecto (ver _crear/_insert).
     Campo("custody_fee", "Custodia con IGV", "admin", "custody_fee", "pct"),
     Campo("buy_commission", "Comisión de compra (con IGV)", "admin", "buy_commission", "pct"),
     Campo("sell_commission", "Comisión de venta (con IGV)", "admin", "sell_commission", "pct"),

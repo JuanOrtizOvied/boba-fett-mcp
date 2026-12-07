@@ -36,7 +36,9 @@ const SERIE: Campo[] = [
   { key: "maturity_date", label: "Fecha de vencimiento", table: "series", column: "maturity_date", kind: "date" },
 ];
 const ADMIN: Campo[] = [
-  { key: "administrator", label: "Custodio", table: "admin", column: "administrator", kind: "text" },
+  // 'administrator' (custodian name) is NOT in the requested ADMINISTRADOR field list,
+  // so it is neither shown nor editable. Admin rows still default administrator="-"
+  // on insert (see repository.ts crearProducto).
   { key: "custody_fee", label: "Custodia con IGV", table: "admin", column: "custody_fee", kind: "pct" },
   { key: "buy_commission", label: "Comisión de compra (con IGV)", table: "admin", column: "buy_commission", kind: "pct" },
   { key: "sell_commission", label: "Comisión de venta (con IGV)", table: "admin", column: "sell_commission", kind: "pct" },

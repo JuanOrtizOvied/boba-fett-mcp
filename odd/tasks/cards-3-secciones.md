@@ -115,6 +115,18 @@ verificación; ejecutar la tool del MCP e inspeccionar el output estructurado/vi
       staging (mismo SQL idempotente); (2) DESPUÉS `wrangler deploy`; (3) verificar en vivo en
       claude.ai. No se puede desplegar antes de migrar staging: los SELECT nuevos romperían.
 
+## Refinamiento post-merge (lista de campos autoritativa)
+El usuario fijó la lista de campos por sección como autoritativa: la card debe mostrar
+SOLO esos campos. Único campo fuera de lista en las secciones: `administrator` ("Custodio")
+en ADMINISTRADOR (la lista pedida tiene 7 campos admin y no incluye el nombre del custodio).
+Decisión del usuario (AskUserQuestion): "Solo quitar Custodio" — se mantiene el chrome de la
+card (título Gestor·Producto·Serie, Valor, Similitud BD, descripción, Fuentes).
+- Quitado `administrator` del whitelist de campos editables en editar.py (_ADMIN) y
+  worker/src/fields.ts (ADMIN). El guardado sigue funcionando: ambos paths defaultean
+  administrator="-" al insertar filas admin (editar.py _crear pop; repository.ts crearProducto).
+- VERIFICADO: Python → sección admin con exactamente los 7 campos pedidos, sin `administrator`;
+  Worker → tsc --noEmit exit 0. Rama fix/cards-admin-sin-custodio.
+
 ## Checks de aceptación
 - Las 7 columnas existen en la BD local con el tipo correcto.
 - La card muestra 3 secciones claramente separadas con sus campos.
