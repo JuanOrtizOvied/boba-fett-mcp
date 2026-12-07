@@ -111,9 +111,19 @@ verificación; ejecutar la tool del MCP e inspeccionar el output estructurado/vi
       - index.ts: _INSTRUCCIONES paso 3 pide buscar los 7 campos nuevos + su confianza.
       VERIFICADO (sin deploy): tsc exit 0; unit-check aislado de fields.ts (14/14) para
       coerce/display de bool/date/pct + rechazo de bool/date inválidos.
-      PENDIENTE (handoff al usuario, orden obligatorio): (1) aplicar migrations/0001 en la RDS
-      staging (mismo SQL idempotente); (2) DESPUÉS `wrangler deploy`; (3) verificar en vivo en
-      claude.ai. No se puede desplegar antes de migrar staging: los SELECT nuevos romperían.
+      PENDIENTE (handoff al usuario, orden obligatorio): (1) migrar staging con la Alembic del
+      backend (`cd boba-fett-v3/apps/backend && alembic upgrade head`, revisión 4ee7302ac66b);
+      (2) DESPUÉS `wrangler deploy`; (3) verificar en vivo en claude.ai. No se puede desplegar
+      antes de migrar staging: los SELECT nuevos romperían.
+
+## Propiedad del esquema (shared DB) — migración movida al backend
+La BD `boba-fett-backend` es compartida y su dueño es el backend (boba-fett-v3 → apps/backend,
+Alembic). Este MCP es SOLO consumidor del esquema. La `migrations/0001` local fue RETIRADA y sus
+7 columnas ahora viven en la revisión Alembic del backend `4ee7302ac66b_add_card_section_fields_
+to_catalog` (down_revision c9a4e6d2f815). Ver migrations/README.md. Las tablas catalog_* se
+mantienen con migraciones a mano (fuera del metadata de autogenerate), así que no hay riesgo de
+drift por autogenerate. Regla: una sola fuente de verdad (Alembic del backend); nunca correr una
+segunda herramienta de migraciones contra esta BD.
 
 ## Refinamiento post-merge (lista de campos autoritativa)
 El usuario fijó la lista de campos por sección como autoritativa: la card debe mostrar

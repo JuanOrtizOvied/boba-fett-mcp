@@ -6,9 +6,11 @@ name: Deploy Worker
 #
 # IMPORTANT ordering rule: the Worker SELECTs the catalog columns, so the target
 # database (staging RDS via Hyperdrive) must already have the schema the code
-# expects. Apply pending SQL migrations BEFORE a deploy. To hold deploys behind a
-# manual approval, add required reviewers to the `production` Environment in
-# GitHub (Settings → Environments) — no workflow change needed.
+# expects. The schema is owned by the backend (boba-fett-v3 → apps/backend); run
+# its Alembic pipeline (`alembic upgrade head`) BEFORE a deploy. This repo does not
+# migrate the database (see migrations/README.md). To hold deploys behind a manual
+# approval, add required reviewers to the `production` Environment in GitHub
+# (Settings → Environments) — no workflow change needed.
 #
 # Required repository/environment secrets:
 #   CLOUDFLARE_API_TOKEN   — token with "Edit Cloudflare Workers" permission
