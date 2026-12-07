@@ -16,10 +16,17 @@ Alcance: **CI + CD (auto-deploy)**. El deploy corre automático al mergear worke
 - Existe `uv.lock` → CI usa `uv sync --frozen` (reproducible).
 
 ## Archivos
-- `.github/workflows/ci.yml`: on push a main + PRs. Job worker (npm ci → typecheck →
-  `wrangler deploy --dry-run`, sin secretos) + job python (`uv sync --frozen` → import smoke).
-- `.github/workflows/deploy.yml`: on push a main con paths `worker/**` + `workflow_dispatch`.
-  environment `production`, npm ci → typecheck (gate) → `wrangler deploy` con los secretos de CF.
+Un solo workflow `.github/workflows/ci.yml` (on push a main + PRs + `workflow_dispatch`):
+- Job `changes`: `dorny/paths-filter@v3` detecta si cambió `worker/**`.
+- Job `worker`: npm ci → typecheck → `wrangler deploy --dry-run` (sin secretos).
+- Job `python`: `uv sync --frozen` → import smoke.
+- Job `deploy`: `needs: [worker, python, changes]`, environment `production`, npm ci →
+  `wrangler deploy` con los secretos de CF. Gate: corre SOLO si CI pasó Y (push a main que
+  tocó `worker/**`, o `workflow_dispatch` manual).
+
+NOTA (2026-12-07): el `deploy.yml` separado se eliminó. Antes CI y deploy corrían en
+PARALELO sobre el mismo push (el deploy no esperaba al CI). Ahora el deploy es un job que
+depende de worker+python, así que nada se publica si typecheck/build/import fallan.
 
 ## Riesgo manejado
 Orden obligatorio migración→deploy: el Worker hace SELECT de las columnas, así que staging

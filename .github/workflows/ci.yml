@@ -1,10 +1,28 @@
 name: CI
 
+# CI validates every push and PR to main. The deploy job publishes the Worker to
+# Cloudflare ONLY after the worker + python jobs pass, and only when the push to
+# main changed worker/** (or it's a manual workflow_dispatch run). A broken build
+# or a type error therefore never reaches production.
+#
+# IMPORTANT ordering rule: the Worker SELECTs the catalog columns, so the target
+# database (staging RDS via Hyperdrive) must already have the schema the code
+# expects. The schema is owned by the backend (boba-fett-v3 -> apps/backend); run
+# its Alembic pipeline (`alembic upgrade head`) BEFORE a deploy. This repo does not
+# migrate the database (see migrations/README.md). To hold deploys behind a manual
+# approval, add required reviewers to the `production` Environment in GitHub
+# (Settings -> Environments) — no workflow change needed.
+#
+# Required secrets for the deploy job (repo or `production` environment):
+#   CLOUDFLARE_API_TOKEN   — token with "Edit Cloudflare Workers" permission
+#   CLOUDFLARE_ACCOUNT_ID  — the Cloudflare account id
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch: # manual on-demand deploy (e.g. right after a staging migration)
 
 permissions:
   contents: read
@@ -14,6 +32,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect worker changes
+    runs-on: ubuntu-latest
+    outputs:
+      worker: ${{ steps.filter.outputs.worker }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            worker:
+              - 'worker/**'
+
   worker:
     name: Worker · typecheck + build
     runs-on: ubuntu-latest
@@ -50,3 +82,32 @@ jobs:
           uv run python -c "import boba_fett_mcp.server,
           boba_fett_mcp.ficha, boba_fett_mcp.editar, boba_fett_mcp.repository;
           print('import OK')"
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: [worker, python, changes]
+    # Gate: only after CI passes, and only for a push to main that changed
+    # worker/**, or a manual workflow_dispatch run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' &&
+       github.ref == 'refs/heads/main' &&
+       needs.changes.outputs.worker == 'true')
+    runs-on: ubuntu-latest
+    environment: production
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - name: Deploy
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
