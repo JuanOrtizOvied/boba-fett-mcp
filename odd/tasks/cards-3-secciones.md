@@ -1,0 +1,92 @@
+# Feature: Cards en 3 secciones (Producto/Serie/Administrador) + confianza por campo + campos nuevos
+
+## Objetivo
+Cada card de ficha debe mostrarse dividida VISUALMENTE en 3 secciones — PRODUCTO,
+SERIE, ADMINISTRADOR — reflejando la relación de la BD (un producto tiene varias
+series; una serie tiene un administrador). El MCP debe buscar toda la información
+posible e indicar el % de CONFIANZA de la info buscada, por campo. Se amplía la lista
+de campos de cada sección; los que falten se crean en la BD.
+
+## Alcance (decisión del usuario)
+- Ronda actual: **server Python + BD local (Docker)**. Verificación en vivo contra la
+  BD local. (El Worker + migración en RDS staging = fase 2, después de validar.)
+- Cambio de esquema: **migraciones SQL versionadas en el repo** aplicadas a la BD local
+  ahora; producción (RDS staging) las aplica después.
+
+## Estado verificado (information_schema, 2026-12-06)
+BD local = Postgres 18.1 en Docker (host 172.18.0.2, localhost:5432), db `boba-fett-backend`.
+- catalog_product: id, code, name, ticker_isin, manager, asset_class(jsonb),
+  geographic_focus(jsonb), underlying(jsonb), currency, investment_horizon, created_at,
+  is_deleted, deleted_at.
+- catalog_product_series: id, product_code, series, management_fee_ter, flows_min,
+  flows_max, return_min, return_max, created_at, is_deleted, deleted_at.
+- catalog_product_series_admin: id, product_code, series, administrator, custody_fee,
+  buy_commission, sell_commission, billing_currency, minimum_usd, min_commission_usd,
+  created_at, is_deleted, deleted_at.
+
+## Gap de campos vs. pedido
+- **PRODUCTO (9 campos pedidos)**: TODOS existen. 0 columnas nuevas.
+- **SERIE**: existen series/TER/flows_min-max/return_min-max. Faltan 6 columnas:
+  | Pedido | Columna nueva | Tipo SQL | kind UI |
+  |---|---|---|---|
+  | Monto Mínimo de Ingreso (USD) | entry_minimum_usd | NUMERIC | num |
+  | Permanencia mínima (meses) | min_permanence_months | NUMERIC | num |
+  | Salida antes de plazo (permitida/no permitida) | early_exit | TEXT | text+enum |
+  | Penalidad (%) | penalty_pct | NUMERIC | pct |
+  | Tiene seguro (Sí/No) | has_insurance | BOOLEAN | bool (NUEVO) |
+  | Fecha de Vencimiento | maturity_date | DATE | date (NUEVO) |
+- **ADMINISTRADOR**: existen custodia/compra/venta/moneda cobro/mínimo/comisión mín.
+  Falta 1 columna:
+  | Pedido | Columna nueva | Tipo SQL | kind UI |
+  |---|---|---|---|
+  | Costo fijo de venta (USD) | fixed_sale_cost_usd | NUMERIC | num |
+- TOTAL: **7 columnas nuevas** (6 en series, 1 en admin).
+
+## Decisiones / supuestos (confirmar si algo no cuadra)
+- **"Código" en SERIE y ADMIN**: esas tablas NO tienen código propio (se identifican por
+  product_code + series + id). Supuesto: mostrar el `code` del producto (solo lectura)
+  como encabezado de cada sección, para identificar a qué producto pertenece. Sin cambio
+  de BD. CONFIRMAR si se esperaba un código único por fila.
+- **Confianza por campo**: ya existe el mecanismo `confianza` (mapa 0-100) para productos
+  WEB (los que Claude busca). Supuesto: la confianza aplica a la info BUSCADA y se muestra
+  por campo en las 3 secciones; los productos ya en BD son autoritativos (sin confianza /
+  100%). CONFIRMAR si se quiere confianza también sobre productos de BD.
+- **Nuevos kinds**: `bool` (Sí/No) y `date` (YYYY-MM-DD). `early_exit` reutiliza el
+  mecanismo de TEXT_ENUM (lista cerrada: "permitida" | "no permitida"). penalty/monto/
+  costo/permanencia reutilizan pct/num existentes.
+- **Almacenamiento pct**: penalty_pct se guarda como fracción (coerce /100, display *100),
+  igual que management_fee_ter y las comisiones.
+
+## TDD
+No hay suite de tests automatizada en el repo (la migración CF se verificó en vivo, no por
+TDD). Modo: **TDD off**. Checks funcionales por slice: aplicar migración + query de
+verificación; ejecutar la tool del MCP e inspeccionar el output estructurado/visual.
+
+## Slices
+- [x] **S1 — Migraciones + esquema local (DONE).** migrations/0001_cards_3_secciones_add_fields.sql
+      (idempotente, ADD COLUMN IF NOT EXISTS). Aplicado a la BD local (guard: aborta si el
+      server no es local; confirmó 172.18.0.2 Docker). Verificado: 7/7 columnas presentes con
+      el tipo correcto (early_exit text, has_insurance boolean, maturity_date date, el resto
+      numeric). Commit: pendiente en este work-unit.
+- [ ] **S2 — Modelo de campos (Python).** editar.py: +7 Campo (con table series/admin),
+      nuevos kinds bool/date (coerce/display), early_exit en TEXT_ENUM. repository.py:
+      SELECT de las columnas nuevas. models.py: ampliar SeriesInfo/AdminSeriesInfo. ficha.py:
+      que las cards lleven los campos nuevos. Check: crear/leer una serie con los campos.
+- [ ] **S3 — Render 3 secciones en cards.html.** Agrupar los campos editables por
+      `table` bajo encabezados PRODUCTO / SERIE / ADMINISTRADOR (el descriptor ya trae
+      `table`). Encabezado de sección con el `code` del producto. Check visual.
+- [ ] **S4 — Confianza por campo visible por sección.** Extender el render de `confianza`
+      para mostrar el % junto a cada campo buscado, dentro de su sección. Check visual.
+- [ ] **S5 (fase 2) — Portar al Worker + migración staging.** fields.ts/repository.ts/
+      cards.html del worker a paridad; aplicar la misma migración en RDS staging; deploy;
+      verificar en vivo.
+
+## Checks de aceptación
+- Las 7 columnas existen en la BD local con el tipo correcto.
+- La card muestra 3 secciones claramente separadas con sus campos.
+- Los campos nuevos se leen y se pueden editar/guardar (coerción correcta por tipo).
+- La confianza por campo se muestra en la info buscada.
+- Paridad Python (fase 1) verificada en vivo contra la BD local.
+
+## Next step
+S1: escribir y aplicar las migraciones a la BD local.
