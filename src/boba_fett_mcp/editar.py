@@ -21,6 +21,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 import asyncpg
@@ -49,21 +50,28 @@ _PRODUCTO = [
     Campo("underlying", "Subyacente", "product", "underlying", "alloc"),
 ]
 _SERIE = [
-    Campo("series", "Serie", "series", "series", "text"),
-    Campo("management_fee_ter", "Comisión (TER)", "series", "management_fee_ter", "pct"),
-    Campo("return_min", "Rendimiento mín.", "series", "return_min", "pct"),
-    Campo("return_max", "Rendimiento máx.", "series", "return_max", "pct"),
+    Campo("series", "Serie / Clase", "series", "series", "text"),
+    Campo("management_fee_ter", "Comisión de Gestión (TER) con IGV", "series", "management_fee_ter", "pct"),
     Campo("flows_min", "Flujos mín.", "series", "flows_min", "num"),
     Campo("flows_max", "Flujos máx.", "series", "flows_max", "num"),
+    Campo("return_min", "Rentabilidad mín.", "series", "return_min", "pct"),
+    Campo("return_max", "Rentabilidad máx.", "series", "return_max", "pct"),
+    Campo("entry_minimum_usd", "Monto mínimo de ingreso (USD)", "series", "entry_minimum_usd", "num"),
+    Campo("min_permanence_months", "Permanencia mínima (meses)", "series", "min_permanence_months", "num"),
+    Campo("early_exit", "Salida antes de plazo", "series", "early_exit", "text"),
+    Campo("penalty_pct", "Penalidad", "series", "penalty_pct", "pct"),
+    Campo("has_insurance", "Tiene seguro", "series", "has_insurance", "bool"),
+    Campo("maturity_date", "Fecha de vencimiento", "series", "maturity_date", "date"),
 ]
 _ADMIN = [
     Campo("administrator", "Custodio", "admin", "administrator", "text"),
-    Campo("custody_fee", "Comisión custodia", "admin", "custody_fee", "pct"),
-    Campo("buy_commission", "Comisión compra", "admin", "buy_commission", "pct"),
-    Campo("sell_commission", "Comisión venta", "admin", "sell_commission", "pct"),
-    Campo("billing_currency", "Moneda facturación", "admin", "billing_currency", "text"),
+    Campo("custody_fee", "Custodia con IGV", "admin", "custody_fee", "pct"),
+    Campo("buy_commission", "Comisión de compra (con IGV)", "admin", "buy_commission", "pct"),
+    Campo("sell_commission", "Comisión de venta (con IGV)", "admin", "sell_commission", "pct"),
+    Campo("billing_currency", "Moneda de cobro", "admin", "billing_currency", "text"),
     Campo("minimum_usd", "Mínimo (USD)", "admin", "minimum_usd", "num"),
-    Campo("min_commission_usd", "Comisión mínima (USD)", "admin", "min_commission_usd", "num"),
+    Campo("min_commission_usd", "Comisión mín. (USD)", "admin", "min_commission_usd", "num"),
+    Campo("fixed_sale_cost_usd", "Costo fijo de venta (USD)", "admin", "fixed_sale_cost_usd", "num"),
 ]
 
 CAMPOS_POR_TABLA: dict[str, list[Campo]] = {
@@ -90,10 +98,12 @@ ALLOC_ENUM: dict[str, tuple[str, ...]] = {"geographic_focus": GEO_FOCUS_PERMITID
 # and canonicalizes off-list values. Values are the exact BD strings (único origen).
 MONEDA_PERMITIDAS: tuple[str, ...] = ("dólares", "soles")
 HORIZONTE_PERMITIDOS: tuple[str, ...] = ("Corto plazo", "Mediano plazo", "Largo plazo")
+SALIDA_PERMITIDAS: tuple[str, ...] = ("permitida", "no permitida")
 TEXT_ENUM: dict[str, tuple[str, ...]] = {
     "currency": MONEDA_PERMITIDAS,
     "billing_currency": MONEDA_PERMITIDAS,
     "investment_horizon": HORIZONTE_PERMITIDOS,
+    "early_exit": SALIDA_PERMITIDAS,
 }
 
 
@@ -169,6 +179,36 @@ def _num(value: Any) -> float | None:
         raise CoercionError(f"'{value}' no es un número válido") from exc
 
 
+# Sí/No synonyms accepted from the UI (accent/case-insensitive handled by .lower()).
+_BOOL_TRUE = {"sí", "si", "s", "true", "1", "yes", "y", "verdadero"}
+_BOOL_FALSE = {"no", "n", "false", "0", "falso"}
+
+
+def _bool(value: Any) -> bool | None:
+    if value is None or isinstance(value, bool):
+        return value
+    s = str(value).strip().lower()
+    if s == "":
+        return None
+    if s in _BOOL_TRUE:
+        return True
+    if s in _BOOL_FALSE:
+        return False
+    raise CoercionError(f"'{value}' no es un Sí/No válido")
+
+
+def _date(value: Any) -> date | None:
+    if value is None or isinstance(value, date):
+        return value
+    s = str(value).strip()
+    if s == "":
+        return None
+    try:
+        return date.fromisoformat(s)
+    except ValueError as exc:
+        raise CoercionError(f"'{value}' no es una fecha válida (usa AAAA-MM-DD)") from exc
+
+
 def coerce(kind: str, value: Any) -> Any:
     """Turn a UI display value into the value stored in the column."""
     if kind == "text":
@@ -179,6 +219,10 @@ def coerce(kind: str, value: Any) -> Any:
     if kind == "pct":
         n = _num(value)
         return None if n is None else n / 100.0
+    if kind == "bool":
+        return _bool(value)
+    if kind == "date":
+        return _date(value)
     if kind == "alloc":
         return parse_alloc(str(value) if value is not None else "")
     raise CoercionError(f"tipo de campo desconocido: {kind}")
@@ -194,6 +238,10 @@ def display(kind: str, raw: Any) -> str:
         return f"{float(raw):g}"
     if kind == "pct":
         return f"{float(raw) * 100:g}"
+    if kind == "bool":
+        return "Sí" if raw else "No"
+    if kind == "date":
+        return raw.isoformat() if isinstance(raw, date) else str(raw)
     if kind == "alloc":
         return format_alloc(raw)
     return ""
@@ -260,14 +308,17 @@ def _campo_dict(c: Campo, value: str) -> dict:
     """Descriptor for one editable field. Closed-list columns (alloc in ALLOC_ENUM or
     text in TEXT_ENUM) carry `estricto=true` + their `opciones`, so the UI renders a
     <select>."""
+    estricto = c.column in ALLOC_ENUM or c.column in TEXT_ENUM or c.kind == "bool"
     d = {
         "key": c.key, "label": c.label, "kind": c.kind, "table": c.table,
-        "value": value, "estricto": c.column in ALLOC_ENUM or c.column in TEXT_ENUM,
+        "value": value, "estricto": estricto,
     }
     if c.column in ALLOC_ENUM:
         d["opciones"] = list(ALLOC_ENUM[c.column])
     elif c.column in TEXT_ENUM:
         d["opciones"] = list(TEXT_ENUM[c.column])
+    elif c.kind == "bool":
+        d["opciones"] = ["Sí", "No"]
     return d
 
 

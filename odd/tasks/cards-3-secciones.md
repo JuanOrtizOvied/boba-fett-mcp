@@ -68,10 +68,17 @@ verificación; ejecutar la tool del MCP e inspeccionar el output estructurado/vi
       server no es local; confirmó 172.18.0.2 Docker). Verificado: 7/7 columnas presentes con
       el tipo correcto (early_exit text, has_insurance boolean, maturity_date date, el resto
       numeric). Commit: pendiente en este work-unit.
-- [ ] **S2 — Modelo de campos (Python).** editar.py: +7 Campo (con table series/admin),
-      nuevos kinds bool/date (coerce/display), early_exit en TEXT_ENUM. repository.py:
-      SELECT de las columnas nuevas. models.py: ampliar SeriesInfo/AdminSeriesInfo. ficha.py:
-      que las cards lleven los campos nuevos. Check: crear/leer una serie con los campos.
+- [x] **S2 — Modelo de campos (Python) (DONE, verificado en vivo contra BD local).**
+      editar.py: +6 Campo serie (entry_minimum_usd, min_permanence_months, early_exit,
+      penalty_pct, has_insurance, maturity_date) + 1 admin (fixed_sale_cost_usd); nuevos kinds
+      `bool` (Sí/No) y `date` (AAAA-MM-DD) en coerce/display; early_exit en TEXT_ENUM
+      (permitida|no permitida); _campo_dict marca estricto+opciones para bool. ficha.py:
+      _SQL_SERIES/_SQL_ADMIN, _cargar_por_codes y refrescar_card ahora SELECT las columnas
+      nuevas (si no, campos_de_card daría KeyError). VERIFICADO: write+read+revert en BD-00252
+      — los 7 campos con value/kind/estricto/opciones correctos; enum inválido rechazado con
+      rollback. NOTA: repository.get_product + models.py (SeriesInfo/AdminSeriesInfo) NO se
+      tocaron — esa ruta es la tool get_product/buscar_producto, no las cards; paridad opcional,
+      diferida (se hará si se quiere exponer los campos nuevos también en get_product).
 - [ ] **S3 — Render 3 secciones en cards.html.** Agrupar los campos editables por
       `table` bajo encabezados PRODUCTO / SERIE / ADMINISTRADOR (el descriptor ya trae
       `table`). Encabezado de sección con el `code` del producto. Check visual.
