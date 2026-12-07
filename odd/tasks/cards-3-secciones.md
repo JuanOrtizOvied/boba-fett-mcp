@@ -139,11 +139,14 @@ de Sabbi (referencia los skills por nombre + reglas inline: TER×1.18, topes por
 monto/costo fijo → 0, campos de contrato solo si están en la ficha); confianza media/baja para
 derivados. Verificado: Python importa con las instrucciones nuevas; Worker tsc exit 0.
 
-LIMITACIÓN PENDIENTE (hallazgo): 6 campos de ADMINISTRADOR (custody_fee, buy_commission,
-sell_commission, billing_currency, minimum_usd, min_commission_usd) NO existen en el modelo
-ProductoWeb ni en el prefill → ninguna instrucción puede llenarlos en cards web (solo
-costo_fijo_venta tiene clave web). Seguirán "—" en cards web salvo que se agreguen al modelo
-+ prefill (cambio de código). Decisión del usuario pendiente.
+6 campos de ADMINISTRADOR (custody_fee, buy_commission, sell_commission, billing_currency,
+minimum_usd, min_commission_usd) NO existen en el modelo ProductoWeb ni en el prefill (solo
+costo_fijo_venta tiene clave web), así que en cards web quedan "—".
+DECISIÓN DEL USUARIO (resuelta): dejarlos en "—", SIN cambio de código. Se alinea con el
+skill: la regla de faltantes carga estos campos en 0, pero el formato de la pestaña 3
+(`0.00%;-0.00%;"-"`) DISPLAYEA ese 0 como "-". O sea "—" en la card web ya coincide con cómo el
+skill los muestra sin dato. Los valores reales (0 o tarifa conocida como custodia UBS 1,35%) se
+cargan cuando el producto entra a la BD con el skill. No se agregan al modelo ProductoWeb.
 
 ## Checks de aceptación
 - Las 7 columnas existen en la BD local con el tipo correcto.
