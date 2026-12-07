@@ -79,9 +79,15 @@ verificación; ejecutar la tool del MCP e inspeccionar el output estructurado/vi
       rollback. NOTA: repository.get_product + models.py (SeriesInfo/AdminSeriesInfo) NO se
       tocaron — esa ruta es la tool get_product/buscar_producto, no las cards; paridad opcional,
       diferida (se hará si se quiere exponer los campos nuevos también en get_product).
-- [ ] **S3 — Render 3 secciones en cards.html.** Agrupar los campos editables por
-      `table` bajo encabezados PRODUCTO / SERIE / ADMINISTRADOR (el descriptor ya trae
-      `table`). Encabezado de sección con el `code` del producto. Check visual.
+- [x] **S3 — Render 3 secciones en cards.html (DONE, datos verificados; visual pendiente).**
+      Vista de LECTURA reestructurada: helper seccionesFinHTML agrupa los campos por `table`
+      en PRODUCTO / SERIE / ADMINISTRADOR (orden SEC_FIN), cada sección con encabezado; el
+      Código encabeza PRODUCTO; valor vacío = "—"; el badge de confianza acompaña a cada
+      campo. Inmuebles conservan su layout. GRUPOS.admin "Custodio"→"Administrador".
+      editar.py: etiquetas de producto alineadas al pedido (Nombre de Producto, Nombre Gestor,
+      Clase de Activo, Foco Geográfico, Horizonte de inversión). Verificado: construir_cards
+      agrupa product(8)/series(12)/admin(8) con los 7 campos nuevos; `node --check` del módulo
+      OK. VISUAL: pendiente confirmación del usuario en claude.ai (fase Python local).
 - [ ] **S4 — Confianza por campo visible por sección.** Extender el render de `confianza`
       para mostrar el % junto a cada campo buscado, dentro de su sección. Check visual.
 - [ ] **S5 (fase 2) — Portar al Worker + migración staging.** fields.ts/repository.ts/

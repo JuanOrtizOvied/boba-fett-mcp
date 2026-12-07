@@ -40,13 +40,13 @@ class Campo:
 
 # --- whitelist: the ONLY columns the UI may write. `code` is intentionally absent.
 _PRODUCTO = [
-    Campo("name", "Producto", "product", "name", "text"),
+    Campo("name", "Nombre de Producto", "product", "name", "text"),
     Campo("ticker_isin", "Ticker / ISIN", "product", "ticker_isin", "text"),
-    Campo("manager", "Administrador", "product", "manager", "text"),
+    Campo("manager", "Nombre Gestor", "product", "manager", "text"),
     Campo("currency", "Moneda", "product", "currency", "text"),
-    Campo("investment_horizon", "Horizonte", "product", "investment_horizon", "text"),
-    Campo("asset_class", "Activo", "product", "asset_class", "alloc"),
-    Campo("geographic_focus", "Geografía", "product", "geographic_focus", "alloc"),
+    Campo("investment_horizon", "Horizonte de inversión", "product", "investment_horizon", "text"),
+    Campo("asset_class", "Clase de Activo", "product", "asset_class", "alloc"),
+    Campo("geographic_focus", "Foco Geográfico", "product", "geographic_focus", "alloc"),
     Campo("underlying", "Subyacente", "product", "underlying", "alloc"),
 ]
 _SERIE = [

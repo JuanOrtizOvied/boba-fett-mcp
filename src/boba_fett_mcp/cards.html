@@ -80,6 +80,13 @@
   .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
   .acts button { min-height: 28px; padding: 4px 10px; }
   .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--color-text-tertiary, #73726C); margin-top: 6px; }
+  /* Secciones de lectura: PRODUCTO / SERIE / ADMINISTRADOR */
+  .card-secciones { display: flex; flex-direction: column; gap: 2px; }
+  .sec-card { border-top: var(--border-width-regular, 0.5px) solid var(--color-border-tertiary, #1F1E1D26);
+    padding-top: 6px; margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+  .sec-card-title { font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+    font-weight: var(--font-weight-semibold, 600); color: var(--color-text-secondary, #3D3D3A); }
+  .sec-card .row span:last-child.vacio { color: var(--color-text-tertiary, #73726C); }
   label.f { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--color-text-tertiary, #73726C); }
   label.f input, label.f textarea {
     font: inherit; font-size: var(--font-text-xs-size, 12px);
@@ -129,8 +136,10 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   // Labels de los grupos de campos (según la tabla de origen).
-  const GRUPOS = { product: "Producto", series: "Serie", admin: "Custodio",
+  const GRUPOS = { product: "Producto", series: "Serie", admin: "Administrador",
     inmueble: "Inmueble", clasificacion: "Clasificación", rendimiento: "Rendimiento" };
+  // Orden fijo de las 3 secciones de una card financiera.
+  const SEC_FIN = ["product", "series", "admin"];
 
   // Categorías de las cards: definen los chips de filtro Y el orden de las secciones.
   // [clave, etiqueta del chip, título de la sección]. Orden fijo pedido por negocio:
@@ -198,6 +207,30 @@
     return campo.value;
   }
 
+  // Secciones PRODUCTO / SERIE / ADMINISTRADOR de una card financiera, a partir de
+  // los campos (ya agrupados por `table`). Cada sección muestra su encabezado y sus
+  // campos; un valor vacío se muestra como "—" para que se vea el formulario completo.
+  // El badge de confianza (campo.confianza) acompaña a cada campo buscado.
+  function seccionesFinHTML(c) {
+    const porTabla = {};
+    for (const campo of (c.campos ?? [])) (porTabla[campo.table] ||= []).push(campo);
+    return SEC_FIN.map((t) => {
+      const lista = porTabla[t] || [];
+      // El código del producto encabeza la sección PRODUCTO (no es un campo editable).
+      const head = t === "product"
+        ? `<div class="row"><span>Código</span><span>${esc(c.codigo || "—")}</span></div>`
+        : "";
+      const filas = lista.map((campo) => {
+        const badge = campo.confianza != null ? ` <span class="conf">${campo.confianza} %</span>` : "";
+        const val = valorLegible(campo);
+        const cell = val ? esc(val) : `<span class="vacio">—</span>`;
+        return `<div class="row"><span>${esc(campo.label)}${badge}</span><span>${cell}</span></div>`;
+      }).join("");
+      if (!head && !filas) return "";
+      return `<div class="sec-card"><div class="sec-card-title">${esc(GRUPOS[t] || t)}</div>${head}${filas}</div>`;
+    }).join("");
+  }
+
   // --- vista de lectura de una card ----------------------------------------
   function cardLectura(c, i) {
     const esInmueble = c.origen === "inmueble";
@@ -207,14 +240,10 @@
     const badgeCls = c.origen === "bd" ? "bd" : esInmueble ? "inm" : "web";
     const badgeTxt = c.origen === "bd" ? "Base de datos"
       : esInmueble ? (editable ? "Inmueble" : "Inmueble nuevo") : "Web";
-    // Solo las cards web (dato del LLM) muestran confianza por campo.
+    // Solo las cards web (dato del LLM) muestran confianza por campo en el header.
     const esWeb = c.origen === "web";
     const conf = c.confianza || {};
     const cb = (k) => (esWeb && conf[k] != null) ? ` <span class="conf">${conf[k]} %</span>` : "";
-    const extras = (c.campos ?? [])
-      .map((campo) => filaC(campo.label, valorLegible(campo),
-        campo.confianza != null ? ` <span class="conf">${campo.confianza} %</span>` : ""))
-      .join("");
     // Diferencia nombre ficha vs BD (solo cuando el match es dudoso y tenemos el nombre).
     const diffBlock = (alerta && c.nombre_ficha)
       ? `<div class="diff">
@@ -224,6 +253,33 @@
       : "";
     // Match financiero dudoso -> invitar a buscar el producto correcto en la web (arriba).
     const webArriba = alerta && c.origen === "bd";
+
+    // Cuerpo: el inmueble conserva su layout; el financiero usa las 3 secciones.
+    let cuerpo;
+    if (esInmueble) {
+      const extras = (c.campos ?? [])
+        .map((campo) => filaC(campo.label, valorLegible(campo),
+          campo.confianza != null ? ` <span class="conf">${campo.confianza} %</span>` : ""))
+        .join("");
+      cuerpo = `
+        ${fila("Código", c.codigo)}
+        ${fila("País", c.pais)}
+        ${filaC("Tipo", c.tipo, cb("tipo"))}
+        ${filaC("Moneda", c.moneda, cb("moneda"))}
+        ${filaC("Rendimiento", c.rendimiento, cb("rendimiento"))}
+        ${c.alquiler_mensual_usd != null ? `<div class="row"><span>Alquiler/mes</span><span>${fmt(c.alquiler_mensual_usd)}</span></div>` : ""}
+        <div class="row"><span>Valor</span><span>${fmt(c.valor_usd)}</span></div>
+        <div class="extra">
+          ${c.descripcion ? `<div class="desc">${esc(c.descripcion)}${cb("descripcion")}</div>` : ""}
+          ${extras}
+        </div>`;
+    } else {
+      cuerpo = `
+        <div class="row"><span>Valor</span><span>${fmt(c.valor_usd)}</span></div>
+        <div class="card-secciones">${seccionesFinHTML(c)}</div>
+        ${c.descripcion ? `<div class="desc extra">${esc(c.descripcion)}${cb("descripcion")}</div>` : ""}`;
+    }
+
     return `
       <article class="card${alerta ? " alerta" : ""}">
         <span class="badge ${badgeCls}">${badgeTxt}</span>
@@ -234,19 +290,7 @@
         <div class="web-hint">Se buscará por el nombre de la ficha: «${esc(c.nombre_ficha || c.producto)}»</div>` : ""}
         <div class="admin">${esc(c.administrador || (esInmueble ? "Inmueble" : "Administrador por confirmar"))}${cb("administrador")}</div>
         <div class="prod">${esc(c.producto)}${c.serie ? ` · Serie ${esc(c.serie)}` : ""}${cb("producto")}</div>
-        ${fila("Código", c.codigo)}
-        ${esInmueble ? fila("País", c.pais) : fila("Custodio", c.custodio)}
-        ${filaC("Tipo", c.tipo, cb("tipo"))}
-        ${filaC("Moneda", c.moneda, cb("moneda"))}
-        ${filaC("Rendimiento", c.rendimiento, cb("rendimiento"))}
-        ${esInmueble
-          ? (c.alquiler_mensual_usd != null ? `<div class="row"><span>Alquiler/mes</span><span>${fmt(c.alquiler_mensual_usd)}</span></div>` : "")
-          : filaC("Comisión", c.comision, cb("comision"))}
-        <div class="row"><span>Valor</span><span>${fmt(c.valor_usd)}</span></div>
-        <div class="extra">
-          ${c.descripcion ? `<div class="desc">${esc(c.descripcion)}${cb("descripcion")}</div>` : ""}
-          ${extras}
-        </div>
+        ${cuerpo}
         ${(c.fuentes ?? []).length ? `<div class="src extra">${c.fuentes.map((u, j) =>
             `<a data-u="${esc(u)}">Fuente ${j + 1}</a>`).join(" · ")}</div>` : ""}
         <div class="acts">
