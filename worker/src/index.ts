@@ -85,14 +85,15 @@ FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario) — en este orden:
    tipo, moneda, serie/clase, una descripción breve y la CLASIFICACIÓN: \`clase_activo\` (asset class),
    \`foco_geografico\` (USA SOLO: EEUU, Desarrollados ex-US, Emergentes ex-Perú, Latam ex-Perú,
    Perú) y \`subyacente\` (underlying), cada uno como líneas 'Nombre | pct'.
-   Los campos de SERIE casi nunca están en la web como dato crudo: NO los busques, DERÍVALOS con
-   las reglas de Sabbi (si tienes cargados los skills \`sabbi-bd-cliente-nuevo-v3\` y
-   \`sabbi-retorno-esperado-asset-class\`, aplica SUS reglas):
+   Los campos de SERIE casi nunca están en la web como dato crudo: NO los busques, DERÍVALOS
+   siguiendo la skill oficial \`sabbi-bd-llenado-cma-v2\` (es la única vigente; aplica SUS reglas y
+   las que ella referencie). Si no la tienes cargada, déjalos vacíos.
    - \`comision\` (TER con IGV) = comisión unificada × 1,18 para FMIV peruanos; ETF extranjero =
      expense ratio sin IGV; si no la encuentras, 0.
-   - \`rendimiento\`: rentabilidad esperada anualizada y conservadora según el subyacente, como
-     rango 'mín%–máx%', TOPADA por subyacente (Cash ≤6,5%; renta fija 1–10% según tipo; renta
-     variable y privados 1–16%; oro/commodities 1–12%).
+   - \`rendimiento\` (rentabilidad) y los flujos: NO los estimes aquí con topes ni reglas propias.
+     Salen de la metodología CMA de la skill (necesita precios/targets/dividendos que la card no
+     tiene); si no puedes calcularlos con esa metodología, DÉJALOS VACÍOS (se completan en el
+     llenado de la BD). Los mínimos pueden ser negativos.
    - \`monto_minimo_ingreso\` (USD) y \`costo_fijo_venta\` (USD): 0 si no hay un valor conocido.
    - \`permanencia_minima\` (meses), \`salida_antes_plazo\` ('permitida' | 'no permitida'),
      \`penalidad\` (ej. '5%'), \`tiene_seguro\` ('Sí' | 'No'), \`fecha_vencimiento\` (AAAA-MM-DD):
