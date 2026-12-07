@@ -127,6 +127,24 @@ card (título Gestor·Producto·Serie, Valor, Similitud BD, descripción, Fuente
 - VERIFICADO: Python → sección admin con exactamente los 7 campos pedidos, sin `administrator`;
   Worker → tsc --noEmit exit 0. Rama fix/cards-admin-sin-custodio.
 
+## Refinamiento: serie/admin derivados por regla (no búsqueda web)
+Problema reportado: en cards web/nuevas, SERIE y ADMINISTRADOR salían casi siempre "—".
+Causa (verificada contra los skills del usuario sabbi-bd-cliente-nuevo-v3 y
+sabbi-retorno-esperado-asset-class): esos datos no están en la web pública — se DERIVAN por
+regla (TER=comisión×1.18; rentabilidad topada por subyacente/CMA) o se defaultean a 0 (comercial
+del administrador). El MCP pedía "buscarlos en web" → mismatch.
+Decisión del usuario: opción 2 (ajustar instrucciones). server.py _INSTRUCCIONES y
+worker/src/index.ts paso 3 reescritos: PRODUCTO se busca en web; SERIE se deriva con las reglas
+de Sabbi (referencia los skills por nombre + reglas inline: TER×1.18, topes por subyacente,
+monto/costo fijo → 0, campos de contrato solo si están en la ficha); confianza media/baja para
+derivados. Verificado: Python importa con las instrucciones nuevas; Worker tsc exit 0.
+
+LIMITACIÓN PENDIENTE (hallazgo): 6 campos de ADMINISTRADOR (custody_fee, buy_commission,
+sell_commission, billing_currency, minimum_usd, min_commission_usd) NO existen en el modelo
+ProductoWeb ni en el prefill → ninguna instrucción puede llenarlos en cards web (solo
+costo_fijo_venta tiene clave web). Seguirán "—" en cards web salvo que se agreguen al modelo
++ prefill (cambio de código). Decisión del usuario pendiente.
+
 ## Checks de aceptación
 - Las 7 columnas existen en la BD local con el tipo correcto.
 - La card muestra 3 secciones claramente separadas con sus campos.

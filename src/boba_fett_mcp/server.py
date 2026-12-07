@@ -62,21 +62,30 @@ FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario) — en este orden:
       partir de la ficha (cabecera "Nombres y Apellidos" o las notas, p.ej. "a nombre de X").
 2. Llama a `buscar_productos_ficha` UNA sola vez con TODAS las filas financieras.
 3. Para cada resultado financiero con requiere_web=true, usa TU búsqueda web (este servidor
-   NO busca en la web) para obtener administrador, tipo, moneda, serie/clase, comisión,
-   rendimiento, una descripción breve y la CLASIFICACIÓN: `clase_activo` (asset class),
-   `foco_geografico` (USA SOLO: EEUU, Desarrollados ex-US, Emergentes ex-Perú, Latam ex-Perú,
-   Perú) y `subyacente` (underlying), cada uno como líneas 'Nombre | pct'. Busca TAMBIÉN, cuando
-   estén disponibles, los campos de serie/administrador: `monto_minimo_ingreso` (USD),
-   `permanencia_minima` (meses), `salida_antes_plazo` ('permitida' | 'no permitida'), `penalidad`
-   (ej. '5%'), `tiene_seguro` ('Sí' | 'No'), `fecha_vencimiento` (AAAA-MM-DD) y
-   `costo_fijo_venta` (USD). CITA las fuentes en `fuentes`. Además, en cada producto web incluye
-   `confianza`: un mapa 0-100 por campo (claves: administrador, producto, serie, tipo, moneda,
-   rendimiento, comision, descripcion, clase_activo, foco_geografico, subyacente,
-   monto_minimo_ingreso, permanencia_minima, salida_antes_plazo, penalidad, tiene_seguro,
-   fecha_vencimiento, costo_fijo_venta) que indique qué tan seguro estás del dato según las
-   fuentes; omite las claves que no hayas podido verificar. `moneda` es lista cerrada: usa SOLO
-   "dólares" o "soles". El horizonte es lista cerrada: "Corto plazo", "Mediano plazo" o "Largo
-   plazo". Los INMUEBLES NO requieren búsqueda web ni confianza.
+   NO busca en la web) SOLO para los datos de PRODUCTO que son públicos: administrador/gestor,
+   tipo, moneda, serie/clase, una descripción breve y la CLASIFICACIÓN: `clase_activo` (asset
+   class), `foco_geografico` (USA SOLO: EEUU, Desarrollados ex-US, Emergentes ex-Perú, Latam
+   ex-Perú, Perú) y `subyacente` (underlying), cada uno como líneas 'Nombre | pct'.
+   Los campos de SERIE casi nunca están en la web como dato crudo: NO los busques, DERÍVALOS con
+   las reglas de Sabbi (si tienes cargados los skills `sabbi-bd-cliente-nuevo-v3` y
+   `sabbi-retorno-esperado-asset-class`, aplica SUS reglas):
+   - `comision` (TER con IGV) = comisión unificada × 1,18 para FMIV peruanos; ETF extranjero =
+     expense ratio sin IGV; si no la encuentras, 0.
+   - `rendimiento`: rentabilidad esperada anualizada y conservadora según el subyacente, como
+     rango 'mín%–máx%', TOPADA por subyacente (Cash ≤6,5%; renta fija 1–10% según tipo; renta
+     variable y privados 1–16%; oro/commodities 1–12%).
+   - `monto_minimo_ingreso` (USD) y `costo_fijo_venta` (USD): 0 si no hay un valor conocido.
+   - `permanencia_minima` (meses), `salida_antes_plazo` ('permitida' | 'no permitida'),
+     `penalidad` (ej. '5%'), `tiene_seguro` ('Sí' | 'No'), `fecha_vencimiento` (AAAA-MM-DD):
+     SOLO si aparecen en la ficha/prospecto del producto; si no, omítelos (quedan vacíos).
+   CITA las fuentes en `fuentes`. Incluye `confianza`: un mapa 0-100 por campo (claves:
+   administrador, producto, serie, tipo, moneda, rendimiento, comision, descripcion,
+   clase_activo, foco_geografico, subyacente, monto_minimo_ingreso, permanencia_minima,
+   salida_antes_plazo, penalidad, tiene_seguro, fecha_vencimiento, costo_fijo_venta); para los
+   valores DERIVADOS por regla usa una confianza media/baja; omite las claves que no completes.
+   `moneda` es lista cerrada: usa SOLO "dólares" o "soles". El horizonte es lista cerrada:
+   "Corto plazo", "Mediano plazo" o "Largo plazo". Los INMUEBLES NO requieren búsqueda web ni
+   confianza.
 4. PASO FINAL OBLIGATORIO: llama a `mostrar_fichas` UNA sola vez con:
    - `productos_bd`: los financieros encontrados en BD. En cada uno pasa `similitud` =
      round(score*100) del resultado de buscar_productos_ficha (100 si el score fue "por_codigo")
