@@ -88,8 +88,14 @@ verificación; ejecutar la tool del MCP e inspeccionar el output estructurado/vi
       Clase de Activo, Foco Geográfico, Horizonte de inversión). Verificado: construir_cards
       agrupa product(8)/series(12)/admin(8) con los 7 campos nuevos; `node --check` del módulo
       OK. VISUAL: pendiente confirmación del usuario en claude.ai (fase Python local).
-- [ ] **S4 — Confianza por campo visible por sección.** Extender el render de `confianza`
-      para mostrar el % junto a cada campo buscado, dentro de su sección. Check visual.
+- [x] **S4 — Confianza por campo + búsqueda web de los 7 nuevos (DONE, verificado).**
+      El render de confianza por campo ya salió con S3 (badge junto a cada campo en su sección).
+      Extensión (decisión del usuario: sí): ProductoWeb +7 campos (monto_minimo_ingreso,
+      permanencia_minima, salida_antes_plazo, penalidad, tiene_seguro, fecha_vencimiento,
+      costo_fijo_venta); construir_cards mapea cada uno al prefill (penalidad vía _pct_uno_texto);
+      _CONF_A_COLUMNAS +7 claves de confianza → columnas; confianza description ampliada;
+      server.py _INSTRUCCIONES paso 3 ahora pide buscar esos campos + su confianza. VERIFICADO:
+      card web con los 7 campos + confianza → todos los campos con value y % correctos.
 - [ ] **S5 (fase 2) — Portar al Worker + migración staging.** fields.ts/repository.ts/
       cards.html del worker a paridad; aplicar la misma migración en RDS staging; deploy;
       verificar en vivo.

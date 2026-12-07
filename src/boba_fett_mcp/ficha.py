@@ -71,6 +71,28 @@ class ProductoWeb(BaseModel):
     subyacente: str | None = Field(
         None, description="Underlying / subyacente, como líneas 'Nombre | pct'."
     )
+    # Campos de SERIE / ADMINISTRADOR también buscables en la web (secciones 2 y 3).
+    monto_minimo_ingreso: str | None = Field(
+        None, description="Monto mínimo de ingreso en USD, ej. '1000'."
+    )
+    permanencia_minima: str | None = Field(
+        None, description="Permanencia mínima en meses, ej. '12'."
+    )
+    salida_antes_plazo: str | None = Field(
+        None, description="Salida antes de plazo: 'permitida' o 'no permitida'."
+    )
+    penalidad: str | None = Field(
+        None, description="Penalidad por salida anticipada, ej. '5%'."
+    )
+    tiene_seguro: str | None = Field(
+        None, description="¿Tiene seguro? 'Sí' o 'No'."
+    )
+    fecha_vencimiento: str | None = Field(
+        None, description="Fecha de vencimiento en formato AAAA-MM-DD."
+    )
+    costo_fijo_venta: str | None = Field(
+        None, description="Costo fijo de venta en USD, ej. '50'."
+    )
     valor_usd: float | None = None
     fuentes: list[str] = Field(default_factory=list)
     confianza: dict[str, int] = Field(
@@ -79,7 +101,9 @@ class ProductoWeb(BaseModel):
             "Confianza 0-100 por campo según tu búsqueda web: qué tan seguro estás "
             "del valor. Claves: administrador, producto, serie, tipo, moneda, "
             "rendimiento, comision, descripcion, clase_activo, foco_geografico, "
-            "subyacente. Omite las que no buscaste."
+            "subyacente, monto_minimo_ingreso, permanencia_minima, salida_antes_plazo, "
+            "penalidad, tiene_seguro, fecha_vencimiento, costo_fijo_venta. "
+            "Omite las que no buscaste."
         ),
     )
 
@@ -207,6 +231,13 @@ _CONF_A_COLUMNAS: dict[str, tuple[str, ...]] = {
     "clase_activo": ("asset_class",),
     "foco_geografico": ("geographic_focus",),
     "subyacente": ("underlying",),
+    "monto_minimo_ingreso": ("entry_minimum_usd",),
+    "permanencia_minima": ("min_permanence_months",),
+    "salida_antes_plazo": ("early_exit",),
+    "penalidad": ("penalty_pct",),
+    "tiene_seguro": ("has_insurance",),
+    "fecha_vencimiento": ("maturity_date",),
+    "costo_fijo_venta": ("fixed_sale_cost_usd",),
 }
 
 
@@ -531,6 +562,22 @@ async def construir_cards(
             prefill["geographic_focus"] = w.foco_geografico
         if w.subyacente:
             prefill["underlying"] = w.subyacente
+        # Campos nuevos de serie/admin buscados en la web.
+        if w.monto_minimo_ingreso:
+            prefill["entry_minimum_usd"] = w.monto_minimo_ingreso
+        if w.permanencia_minima:
+            prefill["min_permanence_months"] = w.permanencia_minima
+        if w.salida_antes_plazo:
+            prefill["early_exit"] = w.salida_antes_plazo
+        pen = _pct_uno_texto(w.penalidad)
+        if pen:
+            prefill["penalty_pct"] = pen
+        if w.tiene_seguro:
+            prefill["has_insurance"] = w.tiene_seguro
+        if w.fecha_vencimiento:
+            prefill["maturity_date"] = w.fecha_vencimiento
+        if w.costo_fijo_venta:
+            prefill["fixed_sale_cost_usd"] = w.costo_fijo_venta
         campos = editar.campos_prefill(prefill)
         conf_col = _confianza_por_columna(w.confianza)
         for campo in campos:
