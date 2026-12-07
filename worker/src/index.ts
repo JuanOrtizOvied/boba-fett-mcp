@@ -84,13 +84,18 @@ FLUJO PARA UNA FICHA PATRIMONIAL (Excel que sube el usuario) — en este orden:
    NO busca en la web) para obtener administrador, tipo, moneda, serie/clase, comisión,
    rendimiento, una descripción breve y la CLASIFICACIÓN: \`clase_activo\` (asset class),
    \`foco_geografico\` (USA SOLO: EEUU, Desarrollados ex-US, Emergentes ex-Perú, Latam ex-Perú,
-   Perú) y \`subyacente\` (underlying), cada uno como líneas 'Nombre | pct'. CITA las fuentes en
-   \`fuentes\`. Además, en cada producto web incluye \`confianza\`: un mapa 0-100 por campo (claves:
-   administrador, producto, serie, tipo, moneda, rendimiento, comision, descripcion, clase_activo,
-   foco_geografico, subyacente) que indique qué tan seguro estás del dato según las fuentes; omite
-   las claves que no hayas podido verificar. \`moneda\` es lista cerrada: usa SOLO "dólares" o
-   "soles". El horizonte es lista cerrada: "Corto plazo", "Mediano plazo" o "Largo plazo".
-   Los INMUEBLES NO requieren búsqueda web ni confianza.
+   Perú) y \`subyacente\` (underlying), cada uno como líneas 'Nombre | pct'. Busca TAMBIÉN, cuando
+   estén disponibles, los campos de serie/administrador: \`monto_minimo_ingreso\` (USD),
+   \`permanencia_minima\` (meses), \`salida_antes_plazo\` ('permitida' | 'no permitida'),
+   \`penalidad\` (ej. '5%'), \`tiene_seguro\` ('Sí' | 'No'), \`fecha_vencimiento\` (AAAA-MM-DD) y
+   \`costo_fijo_venta\` (USD). CITA las fuentes en \`fuentes\`. Además, en cada producto web incluye
+   \`confianza\`: un mapa 0-100 por campo (claves: administrador, producto, serie, tipo, moneda,
+   rendimiento, comision, descripcion, clase_activo, foco_geografico, subyacente,
+   monto_minimo_ingreso, permanencia_minima, salida_antes_plazo, penalidad, tiene_seguro,
+   fecha_vencimiento, costo_fijo_venta) que indique qué tan seguro estás del dato según las
+   fuentes; omite las claves que no hayas podido verificar. \`moneda\` es lista cerrada: usa SOLO
+   "dólares" o "soles". El horizonte es lista cerrada: "Corto plazo", "Mediano plazo" o "Largo
+   plazo". Los INMUEBLES NO requieren búsqueda web ni confianza.
 4. PASO FINAL OBLIGATORIO: llama a \`mostrar_fichas\` UNA sola vez con:
    - \`productos_bd\`: los financieros encontrados en BD. En cada uno pasa \`similitud\` =
      round(score*100) del resultado de buscar_productos_ficha (100 si el score fue "por_codigo")

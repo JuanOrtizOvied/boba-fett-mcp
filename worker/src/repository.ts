@@ -327,7 +327,8 @@ export async function loadByCodes(codes: string[]): Promise<Map<string, LoadedPr
     const seriesRes = await client.query(
       `
         SELECT id, product_code, series, management_fee_ter, return_min, return_max,
-               flows_min, flows_max
+               flows_min, flows_max, entry_minimum_usd, min_permanence_months,
+               early_exit, penalty_pct, has_insurance, maturity_date
         FROM catalog_product_series
         WHERE product_code = ANY($1::text[]) AND is_deleted = false
         ORDER BY series
@@ -337,7 +338,8 @@ export async function loadByCodes(codes: string[]): Promise<Map<string, LoadedPr
     const adminRes = await client.query(
       `
         SELECT id, product_code, series, administrator, custody_fee, buy_commission,
-               sell_commission, billing_currency, minimum_usd, min_commission_usd
+               sell_commission, billing_currency, minimum_usd, min_commission_usd,
+               fixed_sale_cost_usd
         FROM catalog_product_series_admin
         WHERE product_code = ANY($1::text[]) AND is_deleted = false
         ORDER BY series, administrator
@@ -551,7 +553,9 @@ export async function fetchForRefresh(
     let serie: Row | null = null;
     if (seriesId != null) {
       const s = await client.query(
-        `SELECT id, series, management_fee_ter, return_min, return_max, flows_min, flows_max
+        `SELECT id, series, management_fee_ter, return_min, return_max, flows_min, flows_max,
+                entry_minimum_usd, min_permanence_months, early_exit, penalty_pct,
+                has_insurance, maturity_date
          FROM catalog_product_series WHERE id = $1 AND is_deleted = false`,
         [seriesId],
       );
@@ -561,7 +565,7 @@ export async function fetchForRefresh(
     if (adminId != null) {
       const a = await client.query(
         `SELECT id, series, administrator, custody_fee, buy_commission, sell_commission,
-                billing_currency, minimum_usd, min_commission_usd
+                billing_currency, minimum_usd, min_commission_usd, fixed_sale_cost_usd
          FROM catalog_product_series_admin WHERE id = $1 AND is_deleted = false`,
         [adminId],
       );

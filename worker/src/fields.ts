@@ -7,36 +7,43 @@ export interface Campo {
   label: string;
   table: "product" | "series" | "admin";
   column: string;
-  kind: "text" | "pct" | "num" | "alloc";
+  kind: "text" | "pct" | "num" | "alloc" | "bool" | "date";
 }
 
 // Whitelist: the ONLY columns the UI may write. `code` is intentionally absent.
 const PRODUCTO: Campo[] = [
-  { key: "name", label: "Producto", table: "product", column: "name", kind: "text" },
+  { key: "name", label: "Nombre de Producto", table: "product", column: "name", kind: "text" },
   { key: "ticker_isin", label: "Ticker / ISIN", table: "product", column: "ticker_isin", kind: "text" },
-  { key: "manager", label: "Administrador", table: "product", column: "manager", kind: "text" },
+  { key: "manager", label: "Nombre Gestor", table: "product", column: "manager", kind: "text" },
   { key: "currency", label: "Moneda", table: "product", column: "currency", kind: "text" },
-  { key: "investment_horizon", label: "Horizonte", table: "product", column: "investment_horizon", kind: "text" },
-  { key: "asset_class", label: "Activo", table: "product", column: "asset_class", kind: "alloc" },
-  { key: "geographic_focus", label: "Geografía", table: "product", column: "geographic_focus", kind: "alloc" },
+  { key: "investment_horizon", label: "Horizonte de inversión", table: "product", column: "investment_horizon", kind: "text" },
+  { key: "asset_class", label: "Clase de Activo", table: "product", column: "asset_class", kind: "alloc" },
+  { key: "geographic_focus", label: "Foco Geográfico", table: "product", column: "geographic_focus", kind: "alloc" },
   { key: "underlying", label: "Subyacente", table: "product", column: "underlying", kind: "alloc" },
 ];
 const SERIE: Campo[] = [
-  { key: "series", label: "Serie", table: "series", column: "series", kind: "text" },
-  { key: "management_fee_ter", label: "Comisión (TER)", table: "series", column: "management_fee_ter", kind: "pct" },
-  { key: "return_min", label: "Rendimiento mín.", table: "series", column: "return_min", kind: "pct" },
-  { key: "return_max", label: "Rendimiento máx.", table: "series", column: "return_max", kind: "pct" },
+  { key: "series", label: "Serie / Clase", table: "series", column: "series", kind: "text" },
+  { key: "management_fee_ter", label: "Comisión de Gestión (TER) con IGV", table: "series", column: "management_fee_ter", kind: "pct" },
   { key: "flows_min", label: "Flujos mín.", table: "series", column: "flows_min", kind: "num" },
   { key: "flows_max", label: "Flujos máx.", table: "series", column: "flows_max", kind: "num" },
+  { key: "return_min", label: "Rentabilidad mín.", table: "series", column: "return_min", kind: "pct" },
+  { key: "return_max", label: "Rentabilidad máx.", table: "series", column: "return_max", kind: "pct" },
+  { key: "entry_minimum_usd", label: "Monto mínimo de ingreso (USD)", table: "series", column: "entry_minimum_usd", kind: "num" },
+  { key: "min_permanence_months", label: "Permanencia mínima (meses)", table: "series", column: "min_permanence_months", kind: "num" },
+  { key: "early_exit", label: "Salida antes de plazo", table: "series", column: "early_exit", kind: "text" },
+  { key: "penalty_pct", label: "Penalidad", table: "series", column: "penalty_pct", kind: "pct" },
+  { key: "has_insurance", label: "Tiene seguro", table: "series", column: "has_insurance", kind: "bool" },
+  { key: "maturity_date", label: "Fecha de vencimiento", table: "series", column: "maturity_date", kind: "date" },
 ];
 const ADMIN: Campo[] = [
   { key: "administrator", label: "Custodio", table: "admin", column: "administrator", kind: "text" },
-  { key: "custody_fee", label: "Comisión custodia", table: "admin", column: "custody_fee", kind: "pct" },
-  { key: "buy_commission", label: "Comisión compra", table: "admin", column: "buy_commission", kind: "pct" },
-  { key: "sell_commission", label: "Comisión venta", table: "admin", column: "sell_commission", kind: "pct" },
-  { key: "billing_currency", label: "Moneda facturación", table: "admin", column: "billing_currency", kind: "text" },
+  { key: "custody_fee", label: "Custodia con IGV", table: "admin", column: "custody_fee", kind: "pct" },
+  { key: "buy_commission", label: "Comisión de compra (con IGV)", table: "admin", column: "buy_commission", kind: "pct" },
+  { key: "sell_commission", label: "Comisión de venta (con IGV)", table: "admin", column: "sell_commission", kind: "pct" },
+  { key: "billing_currency", label: "Moneda de cobro", table: "admin", column: "billing_currency", kind: "text" },
   { key: "minimum_usd", label: "Mínimo (USD)", table: "admin", column: "minimum_usd", kind: "num" },
-  { key: "min_commission_usd", label: "Comisión mínima (USD)", table: "admin", column: "min_commission_usd", kind: "num" },
+  { key: "min_commission_usd", label: "Comisión mín. (USD)", table: "admin", column: "min_commission_usd", kind: "num" },
+  { key: "fixed_sale_cost_usd", label: "Costo fijo de venta (USD)", table: "admin", column: "fixed_sale_cost_usd", kind: "num" },
 ];
 
 export const CAMPOS_POR_TABLA: Record<string, Campo[]> = {
@@ -56,10 +63,12 @@ export const ALLOC_ENUM: Record<string, readonly string[]> = {
 // Closed-list TEXT columns (not jsonb). Values are the exact BD strings.
 export const MONEDA_PERMITIDAS = ["dólares", "soles"] as const;
 export const HORIZONTE_PERMITIDOS = ["Corto plazo", "Mediano plazo", "Largo plazo"] as const;
+export const SALIDA_PERMITIDAS = ["permitida", "no permitida"] as const;
 export const TEXT_ENUM: Record<string, readonly string[]> = {
   currency: MONEDA_PERMITIDAS,
   billing_currency: MONEDA_PERMITIDAS,
   investment_horizon: HORIZONTE_PERMITIDOS,
+  early_exit: SALIDA_PERMITIDAS,
 };
 
 // Mimic Python's %g (6 significant digits, trailing zeros trimmed) for the
@@ -102,6 +111,18 @@ export function display(kind: Campo["kind"], raw: unknown): string {
   if (kind === "text") return raw === null || raw === undefined ? "" : String(raw);
   if (kind === "num") return g(Number(raw));
   if (kind === "pct") return g(Number(raw) * 100);
+  if (kind === "bool") return raw ? "Sí" : "No";
+  if (kind === "date") {
+    // pg returns DATE as a JS Date (local midnight); format from local parts to
+    // avoid a timezone shift. A plain string (e.g. 'YYYY-MM-DD') is taken as-is.
+    if (raw instanceof Date) {
+      const y = raw.getFullYear();
+      const m = String(raw.getMonth() + 1).padStart(2, "0");
+      const d = String(raw.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+    return String(raw).slice(0, 10);
+  }
   if (kind === "alloc") return formatAlloc(raw);
   return "";
 }
@@ -118,7 +139,7 @@ export interface CampoDescriptor {
 }
 
 function campoDict(c: Campo, value: string): CampoDescriptor {
-  const estricto = c.column in ALLOC_ENUM || c.column in TEXT_ENUM;
+  const estricto = c.column in ALLOC_ENUM || c.column in TEXT_ENUM || c.kind === "bool";
   const d: CampoDescriptor = {
     key: c.key,
     label: c.label,
@@ -129,6 +150,7 @@ function campoDict(c: Campo, value: string): CampoDescriptor {
   };
   if (c.column in ALLOC_ENUM) d.opciones = [...ALLOC_ENUM[c.column]];
   else if (c.column in TEXT_ENUM) d.opciones = [...TEXT_ENUM[c.column]];
+  else if (c.kind === "bool") d.opciones = ["Sí", "No"];
   return d;
 }
 
@@ -232,6 +254,34 @@ function num(value: unknown): number | null {
   return n;
 }
 
+// Sí/No synonyms accepted from the UI (case handled by toLowerCase()).
+const BOOL_TRUE = new Set(["sí", "si", "s", "true", "1", "yes", "y", "verdadero"]);
+const BOOL_FALSE = new Set(["no", "n", "false", "0", "falso"]);
+
+function boolCoerce(value: unknown): boolean | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "boolean") return value;
+  const s = String(value).trim().toLowerCase();
+  if (s === "") return null;
+  if (BOOL_TRUE.has(s)) return true;
+  if (BOOL_FALSE.has(s)) return false;
+  throw new CoercionError(`'${value}' no es un Sí/No válido`);
+}
+
+function dateCoerce(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const s = String(value).trim();
+  if (s === "") return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    throw new CoercionError(`'${value}' no es una fecha válida (usa AAAA-MM-DD)`);
+  }
+  const d = new Date(`${s}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) {
+    throw new CoercionError(`'${value}' no es una fecha válida (usa AAAA-MM-DD)`);
+  }
+  return s; // pg sends the string; Postgres casts it to DATE.
+}
+
 /** Turn a UI display value into the value stored in the column. */
 export function coerce(kind: Campo["kind"], value: unknown): unknown {
   if (kind === "text") {
@@ -243,6 +293,8 @@ export function coerce(kind: Campo["kind"], value: unknown): unknown {
     const n = num(value);
     return n === null ? null : n / 100;
   }
+  if (kind === "bool") return boolCoerce(value);
+  if (kind === "date") return dateCoerce(value);
   if (kind === "alloc") return parseAlloc(value === null || value === undefined ? "" : String(value));
   throw new CoercionError(`tipo de campo desconocido: ${kind}`);
 }

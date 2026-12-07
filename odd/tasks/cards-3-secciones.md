@@ -96,9 +96,24 @@ verificación; ejecutar la tool del MCP e inspeccionar el output estructurado/vi
       _CONF_A_COLUMNAS +7 claves de confianza → columnas; confianza description ampliada;
       server.py _INSTRUCCIONES paso 3 ahora pide buscar esos campos + su confianza. VERIFICADO:
       card web con los 7 campos + confianza → todos los campos con value y % correctos.
-- [ ] **S5 (fase 2) — Portar al Worker + migración staging.** fields.ts/repository.ts/
-      cards.html del worker a paridad; aplicar la misma migración en RDS staging; deploy;
-      verificar en vivo.
+- [~] **S5 (fase 2) — Portar al Worker (código DONE; deploy + migración staging = handoff).**
+      Código portado a paridad con Python y `tsc --noEmit` exit 0:
+      - fields.ts: Campo.kind += bool|date; etiquetas de producto/serie/admin alineadas al
+        pedido; +6 Campo serie + 1 admin; SALIDA_PERMITIDAS en TEXT_ENUM (early_exit);
+        display/coerce para bool (Sí/No) y date (AAAA-MM-DD, maneja el Date que devuelve pg sin
+        corrimiento de zona); campoDict marca estricto+opciones["Sí","No"] para bool.
+      - matching.ts + repository.ts: los 4 SELECT de series/admin que alimentan camposDeCard
+        (SQL_SERIES/SQL_ADMIN, loadByCodes, fetchForRefresh) traen las 7 columnas nuevas.
+        getProduct NO se tocó (misma decisión que Python: no alimenta las cards).
+      - cards_ficha.ts: ProductoWebSchema +7 campos buscables; CONF_A_COLUMNAS +7 claves;
+        construirCards mapea cada uno al prefill (penalidad vía pctUnoTexto).
+      - cards.html: copiado desde Python (eran idénticos antes de S3).
+      - index.ts: _INSTRUCCIONES paso 3 pide buscar los 7 campos nuevos + su confianza.
+      VERIFICADO (sin deploy): tsc exit 0; unit-check aislado de fields.ts (14/14) para
+      coerce/display de bool/date/pct + rechazo de bool/date inválidos.
+      PENDIENTE (handoff al usuario, orden obligatorio): (1) aplicar migrations/0001 en la RDS
+      staging (mismo SQL idempotente); (2) DESPUÉS `wrangler deploy`; (3) verificar en vivo en
+      claude.ai. No se puede desplegar antes de migrar staging: los SELECT nuevos romperían.
 
 ## Checks de aceptación
 - Las 7 columnas existen en la BD local con el tipo correcto.

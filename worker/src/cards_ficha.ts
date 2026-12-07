@@ -32,6 +32,14 @@ export const ProductoWebSchema = z.object({
         "ex-Perú, Latam ex-Perú, Perú (como 'Nombre | pct').",
     ),
   subyacente: z.string().nullish().describe("Underlying / subyacente, como líneas 'Nombre | pct'."),
+  // Campos de SERIE / ADMINISTRADOR también buscables en la web (secciones 2 y 3).
+  monto_minimo_ingreso: z.string().nullish().describe("Monto mínimo de ingreso en USD, ej. '1000'."),
+  permanencia_minima: z.string().nullish().describe("Permanencia mínima en meses, ej. '12'."),
+  salida_antes_plazo: z.string().nullish().describe("Salida antes de plazo: 'permitida' o 'no permitida'."),
+  penalidad: z.string().nullish().describe("Penalidad por salida anticipada, ej. '5%'."),
+  tiene_seguro: z.string().nullish().describe("¿Tiene seguro? 'Sí' o 'No'."),
+  fecha_vencimiento: z.string().nullish().describe("Fecha de vencimiento en formato AAAA-MM-DD."),
+  costo_fijo_venta: z.string().nullish().describe("Costo fijo de venta en USD, ej. '50'."),
   valor_usd: z.number().nullish(),
   fuentes: z.array(z.string()).default([]),
   confianza: z
@@ -40,7 +48,9 @@ export const ProductoWebSchema = z.object({
     .describe(
       "Confianza 0-100 por campo según tu búsqueda web. Claves: administrador, " +
         "producto, serie, tipo, moneda, rendimiento, comision, descripcion, " +
-        "clase_activo, foco_geografico, subyacente. Omite las que no buscaste.",
+        "clase_activo, foco_geografico, subyacente, monto_minimo_ingreso, " +
+        "permanencia_minima, salida_antes_plazo, penalidad, tiene_seguro, " +
+        "fecha_vencimiento, costo_fijo_venta. Omite las que no buscaste.",
     ),
 });
 export type ProductoWeb = z.infer<typeof ProductoWebSchema>;
@@ -130,6 +140,13 @@ const CONF_A_COLUMNAS: Record<string, string[]> = {
   clase_activo: ["asset_class"],
   foco_geografico: ["geographic_focus"],
   subyacente: ["underlying"],
+  monto_minimo_ingreso: ["entry_minimum_usd"],
+  permanencia_minima: ["min_permanence_months"],
+  salida_antes_plazo: ["early_exit"],
+  penalidad: ["penalty_pct"],
+  tiene_seguro: ["has_insurance"],
+  fecha_vencimiento: ["maturity_date"],
+  costo_fijo_venta: ["fixed_sale_cost_usd"],
 };
 
 function confianzaPorColumna(confianza: Record<string, number> | null | undefined): Record<string, number> {
@@ -282,6 +299,15 @@ export async function construirCards(
     if (w.clase_activo) prefill.asset_class = w.clase_activo;
     if (w.foco_geografico) prefill.geographic_focus = w.foco_geografico;
     if (w.subyacente) prefill.underlying = w.subyacente;
+    // Campos nuevos de serie/admin buscados en la web.
+    if (w.monto_minimo_ingreso) prefill.entry_minimum_usd = w.monto_minimo_ingreso;
+    if (w.permanencia_minima) prefill.min_permanence_months = w.permanencia_minima;
+    if (w.salida_antes_plazo) prefill.early_exit = w.salida_antes_plazo;
+    const pen = pctUnoTexto(w.penalidad);
+    if (pen) prefill.penalty_pct = pen;
+    if (w.tiene_seguro) prefill.has_insurance = w.tiene_seguro;
+    if (w.fecha_vencimiento) prefill.maturity_date = w.fecha_vencimiento;
+    if (w.costo_fijo_venta) prefill.fixed_sale_cost_usd = w.costo_fijo_venta;
 
     const campos: CampoDescriptor[] = camposPrefill(prefill);
     const confCol = confianzaPorColumna(w.confianza);

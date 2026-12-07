@@ -107,14 +107,16 @@ const SQL_FUZZY = `
   LIMIT 1`;
 
 const SQL_SERIES = `
-  SELECT id, series, management_fee_ter, return_min, return_max, flows_min, flows_max
+  SELECT id, series, management_fee_ter, return_min, return_max, flows_min, flows_max,
+         entry_minimum_usd, min_permanence_months, early_exit, penalty_pct,
+         has_insurance, maturity_date
   FROM catalog_product_series
   WHERE product_code = $1 AND is_deleted = false
   ORDER BY series`;
 
 const SQL_ADMIN = `
   SELECT id, series, administrator, custody_fee, buy_commission, sell_commission,
-         billing_currency, minimum_usd, min_commission_usd
+         billing_currency, minimum_usd, min_commission_usd, fixed_sale_cost_usd
   FROM catalog_product_series_admin
   WHERE product_code = $1 AND is_deleted = false
   ORDER BY series, administrator`;
