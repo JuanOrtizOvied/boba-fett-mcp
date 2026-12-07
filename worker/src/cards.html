@@ -433,9 +433,15 @@
     // Secciones en el orden fijo de CATS; se aplican AMBOS filtros (categoría + administradora).
     const coincide = (c) =>
       filtroAdmin === "Todos" || (c.administrador || "Sin administrador") === filtroAdmin;
+    // En la sección BD financiera, los matches dudosos (baja similitud) van primero
+    // para revisarlos antes; orden estable por similitud ascendente (null al final).
+    const ordenarBd = (k, grupo) =>
+      k === "fin-bd"
+        ? grupo.slice().sort((a, b) => (a.c.similitud ?? 101) - (b.c.similitud ?? 101))
+        : grupo;
     const html = CATS
       .filter(([k]) => filtro === "Todos" || filtro === k)
-      .map(([k, , titulo]) => seccion(titulo, todas.filter(({ c }) => categoria(c) === k && coincide(c))))
+      .map(([k, , titulo]) => seccion(titulo, ordenarBd(k, todas.filter(({ c }) => categoria(c) === k && coincide(c)))))
       .join("");
     $("cards").innerHTML = html || `<div class="empty">No hay productos para este filtro.</div>`;
 
